@@ -54,6 +54,31 @@ export async function getPublicCategories(_req, res) {
   return res.json({ categories: categories.map(serializeCategory) });
 }
 
+export async function getPopularCategories(_req, res) {
+  const db = await getDb();
+  const rows = await db.collection("listings").aggregate([
+    { $match: { status: { $in: ["approved", "active"] }, isRemoved: { $ne: true }, isDeleted: { $ne: true } } },
+    { $group: { _id: "$categorySlug", listingCount: { $sum: 1 } } },
+    { $sort: { listingCount: -1, _id: 1 } },
+    { $limit: 8 },
+    { $lookup: { from: "categories", localField: "_id", foreignField: "slug", as: "category" } },
+    { $unwind: "$category" },
+    { $project: {
+      _id: "$category._id",
+      name: "$category.name",
+      slug: "$category.slug",
+      description: { $ifNull: ["$category.description", ""] },
+      listingCount: 1,
+    } },
+  ]).toArray();
+  return res.json({
+    categories: rows.map((category) => ({
+      ...serializeCategory(category),
+      listingCount: category.listingCount,
+    })),
+  });
+}
+
 export async function getPublicCategory(req, res) {
   const db = await getDb();
   const category = await findCategory(db, req.params.id);

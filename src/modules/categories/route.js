@@ -7,12 +7,14 @@ import {
   getAdminCategories,
   getPublicCategories,
   getPublicCategory,
+  getPopularCategories,
   removeCategory,
 } from "./controller.js";
 
 const router = Router();
 
 router.get("/", getPublicCategories);
+router.get("/popular", getPopularCategories);
 router.get("/admin", verifyToken, notBanned, verifyAdmin, getAdminCategories);
 router.post("/", verifyToken, notBanned, verifyAdmin, createCategory);
 router.get("/:id", getPublicCategory);
