@@ -16,6 +16,8 @@ export const env = {
   ),
   imgbbApiKey: process.env.IMGBB_API_KEY || "",
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || "",
+  geminiApiKey: process.env.GEMINI_API_KEY || "",
+  geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
   bdtPerUsd: Number.isFinite(configuredBdtPerUsd) && configuredBdtPerUsd > 0
     ? configuredBdtPerUsd
     : 120,

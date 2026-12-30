@@ -56,6 +56,42 @@ export async function getListingReviews(req, res) {
   });
 }
 
+export async function getFeaturedReviews(_req, res) {
+  const db = await getDb();
+  const rows = await getCollection(db).aggregate([
+    { $match: { comment: { $type: "string", $ne: "" } } },
+    {
+      $lookup: {
+        from: "listings",
+        let: { listingObjectId: { $convert: { input: "$listingId", to: "objectId", onError: null, onNull: null } } },
+        pipeline: [
+          { $match: { $expr: { $and: [
+            { $eq: ["$_id", "$$listingObjectId"] },
+            { $in: ["$status", ["approved", "active"]] },
+            { $ne: ["$isRemoved", true] },
+            { $ne: ["$isDeleted", true] },
+          ] } } },
+          { $project: { title: 1 } },
+        ],
+        as: "listing",
+      },
+    },
+    { $unwind: "$listing" },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $limit: 3 },
+    { $project: {
+      buyerName: { $ifNull: ["$buyerName", "Buyer"] },
+      rating: 1,
+      comment: 1,
+      listingTitle: "$listing.title",
+      createdAt: 1,
+    } },
+  ]).toArray();
+  return res.json({
+    reviews: rows.map((review) => ({ ...review, _id: review._id.toString() })),
+  });
+}
+
 export async function getMyReview(req, res) {
   if (!isValidObjectId(req.params.orderId)) {
     return res.status(400).json({ message: "Invalid order ID" });

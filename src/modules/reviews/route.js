@@ -3,6 +3,7 @@ import { notBanned, verifyAdmin, verifyUser } from "../../middlewares/verifyRole
 import { verifyToken } from "../../middlewares/verifyToken.js";
 import {
   createReview,
+  getFeaturedReviews,
   getListingReviews,
   getMyReview,
   listAdminReviews,
@@ -15,6 +16,7 @@ const buyerAuth = [verifyToken, notBanned, verifyUser];
 const adminAuth = [verifyToken, notBanned, verifyAdmin];
 
 router.get("/listing/:listingId", getListingReviews);
+router.get("/featured", getFeaturedReviews);
 router.get("/mine", ...buyerAuth, listMyReviews);
 router.get("/mine/:orderId", ...buyerAuth, getMyReview);
 router.post("/", ...buyerAuth, createReview);

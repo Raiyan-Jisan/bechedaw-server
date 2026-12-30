@@ -108,6 +108,11 @@ function makeSearchFilter(query) {
     const expression = { $regex: escapeRegex(search), $options: "i" };
     filter.$or = [{ title: expression }, { description: expression }];
   }
+  const featured = cleanString(query.featured, 5);
+  if (featured && !["true", "false"].includes(featured)) {
+    return { error: "featured must be true or false" };
+  }
+  if (featured) filter.isFeatured = featured === "true";
   const category = cleanString(query.category, 80);
   if (category) filter.categorySlug = category.toLowerCase();
   const location = cleanString(query.location, 100);
