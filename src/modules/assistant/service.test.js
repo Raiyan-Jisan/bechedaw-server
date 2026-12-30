@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  containsPrivateMaterial,
   extractSearchTerms,
   sanitizeHistory,
 } from "./service.js";
@@ -28,6 +29,14 @@ test("assistant history is bounded to recent, short user and model messages", ()
   assert.equal(safeHistory.length, MAX_HISTORY_ITEMS);
   assert.equal(safeHistory[0].parts[0].text.length, 500);
   assert.ok(safeHistory.every((item) => ["user", "model"].includes(item.role)));
+});
+
+test("assistant blocks private material and redacts it from history", () => {
+  assert.equal(containsPrivateMaterial("My password is sample-secret"), true);
+  assert.equal(containsPrivateMaterial("Find a used bicycle in Dhaka"), false);
+  const history = sanitizeHistory([{ role: "user", text: "Contact me at buyer@example.test" }]);
+  assert.equal(history[0].parts[0].text, "[private message omitted]");
+  assert.doesNotMatch(history[0].parts[0].text, /buyer@example\.test/);
 });
 
 test("assistant rate limit resets after its fixed time window", () => {

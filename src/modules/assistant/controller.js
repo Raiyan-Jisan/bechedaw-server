@@ -4,7 +4,11 @@ import {
   MAX_MESSAGE_LENGTH,
   allowAssistantRequest,
 } from "./model.js";
-import { findMatchingListings, generateAssistantReply } from "./service.js";
+import {
+  containsPrivateMaterial,
+  findMatchingListings,
+  generateAssistantReply,
+} from "./service.js";
 
 export async function chat(req, res) {
   const limit = allowAssistantRequest(req.ip);
@@ -16,6 +20,13 @@ export async function chat(req, res) {
   if (!message) return res.status(400).json({ message: "A message is required" });
   if (message.length > MAX_MESSAGE_LENGTH) {
     return res.status(413).json({ message: `Messages cannot exceed ${MAX_MESSAGE_LENGTH} characters` });
+  }
+  if (containsPrivateMaterial(message)) {
+    return res.json({
+      message: "For your safety, please don’t share passwords, payment details, contact information, or code here. I can still help you find marketplace items or explain how Bechedaw works.",
+      listings: [],
+      degraded: false,
+    });
   }
   if (req.body?.history !== undefined && !Array.isArray(req.body.history)) {
     return res.status(400).json({ message: "Conversation history must be a list" });
