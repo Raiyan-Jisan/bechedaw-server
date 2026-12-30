@@ -2,7 +2,7 @@ export const notFoundHandler = (req, res) => {
   res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
 };
 
-export const errorHandler = (err, req, res, next) => {
+export const errorHandler = (err, req, res, _next) => {
   console.error("[ServerError]", err?.message || err);
 
   if (err?.type === "entity.parse.failed") {

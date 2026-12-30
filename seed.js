@@ -207,6 +207,7 @@ async function seed() {
         {
           $setOnInsert: {
             ...seller,
+            image: seller.profileImage,
             role: "seller",
             sellerStatus: "approved",
             isBanned: false,
@@ -219,12 +220,30 @@ async function seed() {
       );
     }
 
+    const sellerProfiles = new Map();
+    for (const seller of sellers) {
+      const profile = await users.findOne({ email: seller.email });
+      if (!profile) {
+        throw new Error(`Demo seller profile was not created: ${seller.email}`);
+      }
+      sellerProfiles.set(seller.email, {
+        id: profile._id.toString(),
+        name: profile.name,
+      });
+    }
+
     for (const [index, listing] of listings.entries()) {
+      const seller = sellerProfiles.get(listing.sellerEmail);
+      if (!seller) {
+        throw new Error(`No demo seller for listing: ${listing.title}`);
+      }
       await listingCollection.updateOne(
         { title: listing.title, sellerEmail: listing.sellerEmail },
         {
           $setOnInsert: {
             ...listing,
+            sellerId: seller.id,
+            sellerName: seller.name,
             images: [listing.image],
             status: "approved",
             isFeatured: index < 4,

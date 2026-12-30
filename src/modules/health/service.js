@@ -1,7 +1,8 @@
 import { getDb } from "../../config/db.js";
+import { serviceName } from "./model.js";
 
 export const getStatus = () => ({
-  service: "Bechedaw.com API",
+  service: serviceName,
   status: "ok",
   timestamp: new Date().toISOString(),
 });

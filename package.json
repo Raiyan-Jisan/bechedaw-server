@@ -15,7 +15,8 @@
     "mongodb",
     "jwt",
     "jose",
-    "tuition"
+    "marketplace",
+    "express-api"
   ],
   "author": "",
   "license": "ISC",

@@ -19,5 +19,4 @@ export const isValidHttpUrl = (value) => {
   }
 };
 
-export const VALID_ROLES = ["student", "tutor", "admin"];
-export const VALID_PLANS = ["free", "pro"];
+export const VALID_ROLES = ["admin", "user", "seller"];

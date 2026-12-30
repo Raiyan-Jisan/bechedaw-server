@@ -55,39 +55,40 @@ export const verifyToken = async (req, res, next) => {
     return res.status(401).json({ message: "Missing authorization token" });
   }
 
+  let payload;
   try {
-    const { payload } = await jwtVerify(token, JWKS, {
+    ({ payload } = await jwtVerify(token, JWKS, {
       issuer: env.jwtIssuer,
       audience: env.jwtAudience,
       algorithms: ALLOWED_JWT_ALGORITHMS,
-    });
-
-    const userId = typeof payload.sub === "string" ? payload.sub : "";
-    if (!userId) {
-      return res.status(401).json({ message: "Token missing subject claim" });
-    }
-
-    const { users } = await getCollections();
-    const dbUser = await findUserByVerifiedId(users, userId);
-
-    if (!dbUser) {
-      return res.status(401).json({ message: "Account not found" });
-    }
-
-    // Authoritative role and account status always come from MongoDB.
-    req.user = sanitizeDbUser(dbUser);
-    if (req.user.isBanned) {
-      return res.status(403).json({ message: "Account suspended" });
-    }
-    req.authPayload = {
-      sub: userId,
-      iss: payload.iss,
-      aud: payload.aud,
-      exp: payload.exp,
-    };
-
-    return next();
-  } catch (error) {
+    }));
+  } catch {
     return res.status(401).json({ message: "Invalid or expired token" });
   }
+
+  const userId = typeof payload.sub === "string" ? payload.sub : "";
+  if (!userId) {
+    return res.status(401).json({ message: "Token missing subject claim" });
+  }
+
+  const { users } = await getCollections();
+  const dbUser = await findUserByVerifiedId(users, userId);
+
+  if (!dbUser) {
+    return res.status(401).json({ message: "Account not found" });
+  }
+
+  // Authoritative role and account status always come from MongoDB.
+  req.user = sanitizeDbUser(dbUser);
+  if (req.user.isBanned) {
+    return res.status(403).json({ message: "Account suspended" });
+  }
+  req.authPayload = {
+    sub: userId,
+    iss: payload.iss,
+    aud: payload.aud,
+    exp: payload.exp,
+  };
+
+  return next();
 };
