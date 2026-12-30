@@ -14,6 +14,16 @@ const createRoleMiddleware = (...allowedRoles) => (req, res, next) => {
 
 export const verifyAdmin = createRoleMiddleware("admin");
 export const verifyUser = createRoleMiddleware("user");
+export const notBanned = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ message: "Authentication required" });
+  }
+  if (req.user.isBanned) {
+    return res.status(403).json({ message: "Account suspended" });
+  }
+  return next();
+};
+
 export const verifyApprovedSeller = (req, res, next) => {
   if (!req.user) {
     return res.status(401).json({ message: "Authentication required" });

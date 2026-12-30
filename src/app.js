@@ -4,6 +4,7 @@ import { env } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import healthRouter from "./modules/health/route.js";
 import usersRouter from "./modules/users/route.js";
+import uploadsRouter from "./modules/uploads/route.js";
 import categoriesRouter from "./modules/categories/route.js";
 import listingsRouter from "./modules/listings/route.js";
 import ordersRouter from "./modules/orders/route.js";
@@ -30,6 +31,7 @@ app.use(express.json({ limit: "1mb" }));
 
 app.use(healthRouter);
 app.use("/api/users", usersRouter);
+app.use("/api/uploads", uploadsRouter);
 app.use("/api/categories", categoriesRouter);
 app.use("/api/listings", listingsRouter);
 app.use("/api/orders", ordersRouter);

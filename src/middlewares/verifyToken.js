@@ -34,6 +34,7 @@ const sanitizeDbUser = (user) => ({
   name: user.name || "",
   email: user.email || "",
   image: user.image || "",
+  profileImage: user.profileImage || user.image || "",
   role: user.role || "user",
   sellerStatus: user.sellerStatus || null,
   isBanned: user.isBanned === true,
