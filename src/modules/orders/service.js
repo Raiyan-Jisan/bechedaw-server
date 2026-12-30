@@ -77,6 +77,8 @@ export async function notifyOrderStatusChange(db, order, status, changedAt) {
       ? "delivered"
       : status === "refunded"
         ? "refunded"
+        : status === "cancelled"
+          ? "cancelled"
         : "confirmed";
   const recipients = [
     { userId: order.buyerId, audience: "buyer" },
@@ -99,8 +101,8 @@ export async function notifySellerOfNewOrder(db, order, createdAt) {
     order.sellerId,
     "new_order",
     order._id.toString(),
-    "New order received",
-    `A buyer placed an order for "${order.listingTitle}".`,
+    "New order placed",
+    `A buyer started checkout for "${order.listingTitle}".`,
     createdAt,
   );
 }

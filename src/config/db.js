@@ -106,6 +106,10 @@ export async function getDb() {
   return connectDB();
 }
 
+export function startSession() {
+  return getClient().startSession();
+}
+
 export async function getCollections() {
   const db = await connectDB();
   return {

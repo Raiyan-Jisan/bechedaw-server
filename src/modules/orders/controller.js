@@ -5,6 +5,7 @@ import {
   findOrder,
   getCollection,
   listOrders,
+  notifySellerOfNewOrder,
   notifyOrderStatusChange,
   serializeOrder,
 } from "./service.js";
@@ -99,6 +100,7 @@ export async function createOrder(req, res) {
       { $set: { shippingAddress, updatedAt: new Date() } },
     );
     const updated = await orders.findOne({ _id: existing._id });
+    await notifySellerOfNewOrder(db, updated, updated.createdAt || new Date());
     return res.json({ message: "Existing checkout order reused", order: serializeOrder(updated) });
   }
 
@@ -123,9 +125,11 @@ export async function createOrder(req, res) {
 
   try {
     const result = await orders.insertOne(order);
+    const createdOrder = { ...order, _id: result.insertedId };
+    await notifySellerOfNewOrder(db, createdOrder, now);
     return res.status(201).json({
       message: "Order created",
-      order: serializeOrder({ ...order, _id: result.insertedId }),
+      order: serializeOrder(createdOrder),
     });
   } catch (insertError) {
     if (insertError?.code !== 11000) throw insertError;
@@ -136,6 +140,7 @@ export async function createOrder(req, res) {
       { $set: { shippingAddress, updatedAt: new Date() } },
     );
     const updated = await orders.findOne({ _id: retry._id });
+    await notifySellerOfNewOrder(db, updated, updated.createdAt || new Date());
     return res.json({ message: "Existing checkout order reused", order: serializeOrder(updated) });
   }
 }

@@ -1,4 +1,5 @@
 const stripTrailingSlash = (url = "") => url.trim().replace(/\/+$/, "");
+const configuredBdtPerUsd = Number(process.env.BDT_PER_USD);
 
 export const env = {
   port: Number(process.env.PORT) || 8000,
@@ -15,6 +16,9 @@ export const env = {
   ),
   imgbbApiKey: process.env.IMGBB_API_KEY || "",
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || "",
+  bdtPerUsd: Number.isFinite(configuredBdtPerUsd) && configuredBdtPerUsd > 0
+    ? configuredBdtPerUsd
+    : 120,
 };
 
 export const getJwksUrl = () => new URL(`${env.clientUrl}/api/auth/jwks`);
