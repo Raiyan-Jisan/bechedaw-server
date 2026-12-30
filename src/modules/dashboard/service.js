@@ -7,7 +7,7 @@ function monthStart(date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 }
 
-function monthKeys(now = new Date()) {
+export function monthKeys(now = new Date()) {
   const first = monthStart(now);
   return Array.from({ length: MONTHS_TO_SHOW }, (_, index) => {
     const date = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() - MONTHS_TO_SHOW + index + 1, 1));
