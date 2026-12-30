@@ -43,7 +43,7 @@ function paymentRecord(order, stripeSession, amountUsd, status = "paid") {
   };
 }
 
-function sessionMatchesOrder(stripeSession, order, user) {
+export function sessionMatchesOrder(stripeSession, order, user) {
   const metadata = stripeSession.metadata || {};
   const customerEmail = stripeSession.customer_details?.email || stripeSession.customer_email || "";
   return typeof customerEmail === "string" &&
@@ -107,6 +107,7 @@ export async function createCheckoutSession(req, res) {
       if (priorSession.status === "complete" && priorSession.payment_status === "paid") {
         return res.status(409).json({
           message: "Payment completed; verify the checkout session so the payment can be recorded or refunded",
+          sessionId: priorSession.id,
         });
       }
       if (priorSession.status === "open") {
@@ -131,7 +132,10 @@ export async function createCheckoutSession(req, res) {
       return res.json({ url: existingSession.url, sessionId: existingSession.id });
     }
     if (existingSession.status === "complete" && existingSession.payment_status === "paid") {
-      return res.status(409).json({ message: "Payment completed; verify this checkout session" });
+      return res.status(409).json({
+        message: "Payment completed; verify this checkout session",
+        sessionId: existingSession.id,
+      });
     }
   }
 

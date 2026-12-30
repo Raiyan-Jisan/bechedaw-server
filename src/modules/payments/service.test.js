@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ObjectId } from "mongodb";
+import { parseShippingAddress } from "../orders/controller.js";
+import { sessionMatchesOrder } from "./controller.js";
 import { buildCheckoutSessionOptions, getUsdAmount } from "./service.js";
 
 test("BDT conversion rounds up and enforces a one-dollar minimum", () => {
@@ -39,4 +41,49 @@ test("Checkout payload is built from the persisted order and USD conversion", ()
   assert.equal(options.customer_email, order.buyerEmail);
   assert.equal(options.success_url, "https://bechedaw.example/payment/success?session_id={CHECKOUT_SESSION_ID}");
   assert.equal(options.cancel_url, `https://bechedaw.example/payment/cancel?orderId=${order._id}`);
+});
+
+test("Stripe session metadata, reference, customer, and buyer must match the order", () => {
+  const order = {
+    _id: new ObjectId("65d1f6b8c5a103341a0e8a12"),
+    listingId: "65d1f6b8c5a103341a0e8a13",
+    buyerId: "buyer-id",
+    buyerEmail: "buyer@example.test",
+    sellerId: "seller-id",
+  };
+  const user = { _id: order.buyerId, email: "BUYER@example.test" };
+  const stripeSession = {
+    metadata: {
+      orderId: order._id.toString(),
+      listingId: order.listingId,
+      buyerId: order.buyerId,
+      buyerEmail: order.buyerEmail,
+      sellerId: order.sellerId,
+    },
+    client_reference_id: order._id.toString(),
+    customer_details: { email: "buyer@example.test" },
+  };
+  assert.equal(sessionMatchesOrder(stripeSession, order, user), true);
+  assert.equal(sessionMatchesOrder({
+    ...stripeSession,
+    metadata: { ...stripeSession.metadata, sellerId: "different-seller" },
+  }, order, user), false);
+});
+
+test("shipping address validation trims fields and rejects incomplete addresses", () => {
+  const parsed = parseShippingAddress({
+    recipientName: "  Buyer Name ",
+    phone: " +880 1712345678 ",
+    address: "  12 Dhanmondi Road  ",
+    city: " Dhaka ",
+    postalCode: " 1209 ",
+  });
+  assert.deepEqual(parsed.address, {
+    recipientName: "Buyer Name",
+    phone: "+880 1712345678",
+    address: "12 Dhanmondi Road",
+    city: "Dhaka",
+    postalCode: "1209",
+  });
+  assert.equal(parseShippingAddress({ city: "Dhaka" }).error, "Recipient name must be at least 2 characters");
 });

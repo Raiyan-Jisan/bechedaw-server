@@ -24,7 +24,7 @@ function parsePage(query) {
   return { page, pageSize };
 }
 
-function parseShippingAddress(value) {
+export function parseShippingAddress(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { error: "A shipping address is required" };
   }
