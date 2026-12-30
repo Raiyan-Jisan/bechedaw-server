@@ -34,6 +34,7 @@ async function ensureIndexes(db) {
       await Promise.all([
         db.collection("users").createIndex({ role: 1, sellerStatus: 1, isBanned: 1 }),
         db.collection("categories").createIndex({ slug: 1 }, { unique: true }),
+        db.collection("categories").createIndex({ name: 1 }),
         db.collection("listings").createIndex({ status: 1, createdAt: -1 }),
         db.collection("listings").createIndex({ categorySlug: 1, status: 1, createdAt: -1 }),
         db.collection("listings").createIndex({ sellerEmail: 1, createdAt: -1 }),

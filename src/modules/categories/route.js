@@ -1,3 +1,22 @@
 import { Router } from "express";
+import { notBanned, verifyAdmin } from "../../middlewares/verifyRole.js";
+import { verifyToken } from "../../middlewares/verifyToken.js";
+import {
+  createCategory,
+  editCategory,
+  getAdminCategories,
+  getPublicCategories,
+  getPublicCategory,
+  removeCategory,
+} from "./controller.js";
 
-export default Router();
+const router = Router();
+
+router.get("/", getPublicCategories);
+router.get("/admin", verifyToken, notBanned, verifyAdmin, getAdminCategories);
+router.post("/", verifyToken, notBanned, verifyAdmin, createCategory);
+router.get("/:id", getPublicCategory);
+router.patch("/:id", verifyToken, notBanned, verifyAdmin, editCategory);
+router.delete("/:id", verifyToken, notBanned, verifyAdmin, removeCategory);
+
+export default router;
