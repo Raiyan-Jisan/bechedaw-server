@@ -325,13 +325,19 @@ export async function editSellerListing(req, res) {
     return res.status(400).json({ message: "Select an existing category" });
   }
 
-  const statusSensitiveFields = Object.keys(input).some(
+  const changedFields = Object.entries(input).filter(([field, value]) => {
+    const existingValue = field === "images" && !Array.isArray(listing.images)
+      ? listing.image ? [listing.image] : []
+      : listing[field];
+    return JSON.stringify(value) !== JSON.stringify(existingValue);
+  }).map(([field]) => field);
+  const changedSensitiveFields = changedFields.some(
     (field) => field !== "price" && field !== "description",
   );
   const updates = { ...input, updatedAt: new Date() };
   if (
-    listing.status === "rejected" ||
-    (["approved", "active"].includes(listing.status) && statusSensitiveFields)
+    (listing.status === "rejected" && changedFields.length > 0) ||
+    (["approved", "active"].includes(listing.status) && changedSensitiveFields)
   ) {
     updates.status = "pending";
     delete updates.reviewedAt;
