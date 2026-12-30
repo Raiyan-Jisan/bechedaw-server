@@ -21,17 +21,6 @@ export function containsPrivateMaterial(text) {
     /```|<script\b|\bfunction\s+\w+\s*\(|\bconst\s+\w+\s*=|=>/.test(text);
 }
 
-function redactPrivateMaterial(text) {
-  return text
-    .replace(/```[\s\S]*?```|`[^`]*`/g, "[code omitted]")
-    .replace(/\b(?:password|passwd|secret|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|private key)\b\s*(?:is|are|:|=)\s*\S+/gi, "[credential omitted]")
-    .replace(/\b(?:bearer\s+[a-z0-9._~-]{12,}|(?:sk|pk|ghp|github_pat)_[a-z0-9_-]{16,}|AIza[0-9a-z_-]{30,})\b/gi, "[credential omitted]")
-    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "[email omitted]")
-    .replace(/(?:\+?88)?0?1[3-9]\d(?:[\s-]?\d){8}\b/g, "[phone omitted]")
-    .replace(/\b(?:\d[ -]*?){13,19}\b/g, "[payment details omitted]")
-    .slice(0, 500);
-}
-
 export function extractSearchTerms(message) {
   return [...new Set(
     (message.toLowerCase().match(/[a-z0-9]{3,}/g) || [])
@@ -44,10 +33,32 @@ export function sanitizeHistory(history) {
   return history.slice(-MAX_HISTORY_ITEMS).flatMap((item) => {
     if (!item || !["user", "model"].includes(item.role) || typeof item.text !== "string") return [];
     const text = containsPrivateMaterial(item.text)
-      ? "[private message omitted]"
-      : redactPrivateMaterial(item.text.trim());
+      ? "A previous message was withheld for privacy."
+      : summarizeForModel(item.text, []);
     return text ? [{ role: item.role, parts: [{ text }] }] : [];
   });
+}
+
+function safePublicText(value) {
+  if (typeof value !== "string") return "";
+  return containsPrivateMaterial(value) ? "[content withheld]" : value.slice(0, 120);
+}
+
+function summarizeForModel(text, listings) {
+  const topics = [];
+  if (/\b(sell|seller|selling|business|application|apply)\b/i.test(text)) topics.push("seller setup");
+  if (/\b(buy|buyer|purchase|checkout|order|payment|pay|refund)\b/i.test(text)) topics.push("buying, orders, or payments");
+  if (/\b(ship|shipping|delivery|deliver|track)\b/i.test(text)) topics.push("shipping and delivery");
+  if (/\b(review|rating|wishlist|saved)\b/i.test(text)) topics.push("reviews or saved listings");
+  if (/\b(account|sign.?in|password)\b/i.test(text)) topics.push("account help");
+
+  const publicWords = new Set(
+    listings.flatMap((listing) => [listing.title, listing.category, listing.condition, listing.location])
+      .join(" ").toLowerCase().match(/[a-z]{3,}/g) || [],
+  );
+  const itemTerms = [...new Set(extractSearchTerms(text).filter((term) => publicWords.has(term)))].slice(0, 5);
+  if (itemTerms.length) topics.push(`listing search terms: ${itemTerms.join(", ")}`);
+  return topics.length ? `The user is asking about ${topics.join("; ")}.` : "The user is asking for general Bechedaw marketplace guidance.";
 }
 
 export async function findMatchingListings(db, message) {
@@ -94,13 +105,13 @@ export async function generateAssistantReply(message, history, listings) {
     };
   }
 
-  const safeMessage = redactPrivateMaterial(message);
+  const safeMessage = summarizeForModel(message, listings);
   const verifiedInventory = JSON.stringify(listings.map(({ title, priceBdt, category, condition, location }) => ({
-    title,
+    title: safePublicText(title),
     priceBdt,
-    category,
-    condition,
-    location,
+    category: safePublicText(category),
+    condition: safePublicText(condition),
+    location: safePublicText(location),
   })));
   const contents = [
     ...sanitizeHistory(history),
