@@ -45,8 +45,16 @@ async function ensureIndexes(db) {
         db.collection("reviews").createIndex({ orderId: 1 }, { unique: true }),
         db.collection("reviews").createIndex({ listingId: 1, createdAt: -1 }),
         db.collection("sellerApplications").createIndex({ userId: 1, status: 1 }),
+        db.collection("sellerApplications").createIndex(
+          { userId: 1 },
+          { unique: true, partialFilterExpression: { status: "pending" } },
+        ),
         db.collection("sellerApplications").createIndex({ status: 1, createdAt: -1 }),
         db.collection("notifications").createIndex({ userId: 1, readAt: 1, createdAt: -1 }),
+        db.collection("notifications").createIndex(
+          { type: 1, relatedId: 1 },
+          { unique: true, partialFilterExpression: { relatedId: { $exists: true } } },
+        ),
       ]);
     })();
 

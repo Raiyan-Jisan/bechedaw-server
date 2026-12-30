@@ -36,14 +36,22 @@ localhost URL in production.
 
 - `GET /` — API status
 - `GET /api/health` — MongoDB connectivity check
-- `/api/users`, `/api/categories`, `/api/listings`, `/api/orders`,
-  `/api/payments`, `/api/reviews`, `/api/seller-applications`, and
-  `/api/notifications` — modular API mount points
+- `GET/PATCH /api/users/me` — authenticated account profile
+- `POST /api/uploads/image` — authenticated profile image upload to ImgBB
+- `GET /api/seller-applications/mine` — current account application status
+- `POST /api/seller-applications` — submit business details and an identity document
+- `GET /api/seller-applications/admin` — admin review queue
+- `GET /api/seller-applications/admin/:id/document` — admin-only private document access
+- `PATCH /api/seller-applications/admin/:id` — admin approval or rejection
+- `/api/categories`, `/api/listings`, `/api/orders`, `/api/payments`,
+  `/api/reviews`, and `/api/notifications` — modular API mount points
 
-Domain APIs are implemented in later project stages. MongoDB indexes are
-created on connection for all eight marketplace collections, including unique
-keys for category slugs, payment transaction IDs, payment order IDs, and
-review order IDs.
+Seller applications are unique while pending. NID/identity documents are
+stored as MongoDB binary data, never on a public image host, and only the
+admin review route can retrieve them. MongoDB indexes are created on
+connection for all eight marketplace collections, including unique keys for
+category slugs, pending seller applications, payment transaction IDs, payment
+order IDs, and review order IDs.
 
 ## Project layout
 
