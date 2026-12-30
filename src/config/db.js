@@ -32,18 +32,21 @@ async function ensureIndexes(db) {
   if (!indexesPromise) {
     const currentIndexes = (async () => {
       await Promise.all([
-        db.collection("tuitions").createIndex({ approvalStatus: 1, isActive: 1, createdAt: -1 }),
-        db.collection("tuitions").createIndex({ tutorEmail: 1, createdAt: -1 }),
-        db.collection("applications").createIndex(
-          { tuitionId: 1, studentEmail: 1 },
-          { unique: true },
-        ),
-        db.collection("applications").createIndex({ tutorEmail: 1, appliedAt: -1 }),
-        db.collection("applications").createIndex({ studentEmail: 1, appliedAt: -1 }),
-        db.collection("payments").createIndex(
-          { stripeSessionId: 1 },
-          { unique: true },
-        ),
+        db.collection("users").createIndex({ role: 1, sellerStatus: 1, isBanned: 1 }),
+        db.collection("categories").createIndex({ slug: 1 }, { unique: true }),
+        db.collection("listings").createIndex({ status: 1, createdAt: -1 }),
+        db.collection("listings").createIndex({ categorySlug: 1, status: 1, createdAt: -1 }),
+        db.collection("listings").createIndex({ sellerEmail: 1, createdAt: -1 }),
+        db.collection("orders").createIndex({ buyerId: 1, createdAt: -1 }),
+        db.collection("orders").createIndex({ sellerId: 1, createdAt: -1 }),
+        db.collection("orders").createIndex({ paymentStatus: 1, status: 1 }),
+        db.collection("payments").createIndex({ transactionId: 1 }, { unique: true }),
+        db.collection("payments").createIndex({ orderId: 1 }, { unique: true }),
+        db.collection("reviews").createIndex({ orderId: 1 }, { unique: true }),
+        db.collection("reviews").createIndex({ listingId: 1, createdAt: -1 }),
+        db.collection("sellerApplications").createIndex({ userId: 1, status: 1 }),
+        db.collection("sellerApplications").createIndex({ status: 1, createdAt: -1 }),
+        db.collection("notifications").createIndex({ userId: 1, readAt: 1, createdAt: -1 }),
       ]);
     })();
 
@@ -89,9 +92,13 @@ export async function getCollections() {
   const db = await connectDB();
   return {
     users: db.collection("users"),
-    tuitions: db.collection("tuitions"),
-    applications: db.collection("applications"),
+    categories: db.collection("categories"),
+    listings: db.collection("listings"),
+    orders: db.collection("orders"),
     payments: db.collection("payments"),
+    reviews: db.collection("reviews"),
+    sellerApplications: db.collection("sellerApplications"),
+    notifications: db.collection("notifications"),
   };
 }
 

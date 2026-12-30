@@ -12,7 +12,7 @@ const createRoleMiddleware = (...allowedRoles) => (req, res, next) => {
   return next();
 };
 
-export const verifyStudent = createRoleMiddleware("student");
-export const verifyTutor = createRoleMiddleware("tutor");
 export const verifyAdmin = createRoleMiddleware("admin");
+export const verifyUser = createRoleMiddleware("user");
+export const verifySeller = createRoleMiddleware("seller");
 export const verifyRoles = createRoleMiddleware;

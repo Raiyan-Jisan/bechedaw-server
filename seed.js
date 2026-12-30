@@ -1,370 +1,249 @@
 import "dotenv/config";
 import { closeDB, connectDB } from "./src/config/db.js";
 
-const DEMO_TUTORS = [
+const categories = [
+  { name: "Electronics", slug: "electronics", description: "Phones, computers, and everyday tech." },
+  { name: "Home & Living", slug: "home-living", description: "Furniture and useful pieces for your home." },
+  { name: "Fashion", slug: "fashion", description: "Clothing, bags, shoes, and accessories." },
+  { name: "Books & Stationery", slug: "books-stationery", description: "Books, study supplies, and creative tools." },
+  { name: "Vehicles", slug: "vehicles", description: "Cars, motorcycles, bicycles, and parts." },
+  { name: "Sports & Outdoors", slug: "sports-outdoors", description: "Gear for exercise, play, and adventure." },
+  { name: "Beauty & Personal Care", slug: "beauty-personal-care", description: "Trusted personal care and beauty essentials." },
+  { name: "Baby & Kids", slug: "baby-kids", description: "Clothing, toys, and essentials for little ones." },
+];
+
+const sellers = [
   {
-    name: "Dr. Rafiqul Islam",
-    email: "rafiq.physics@mentorlagbe.demo",
-    role: "tutor",
-    plan: "pro",
-    phone: "+880 1711-223344",
-    bio: "BUET graduate and physics mentor with 9 years of HSC and engineering admission coaching across Dhanmondi and online.",
-    image: "https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80",
+    name: "Ayesha Rahman",
+    email: "ayesha.rahman@bechedaw.demo",
+    businessName: "Ayesha's Home Finds",
+    businessDescription: "Thoughtfully selected home and lifestyle goods.",
+    phone: "+880 1712-345678",
+    address: "Dhanmondi, Dhaka",
+    profileImage: "https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=400&q=80",
   },
   {
-    name: "Nusrat Jahan Chowdhury",
-    email: "nusrat.english@mentorlagbe.demo",
-    role: "tutor",
-    plan: "pro",
-    phone: "+880 1812-334455",
-    bio: "CELTA-certified IELTS trainer (Band 8.5) specializing in academic writing, speaking confidence, and O-Level English.",
-    image: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80",
+    name: "Imran Hossain",
+    email: "imran.hossain@bechedaw.demo",
+    businessName: "Dhaka Tech Corner",
+    businessDescription: "Pre-owned electronics checked before listing.",
+    phone: "+880 1812-456789",
+    address: "Bashundhara, Dhaka",
+    profileImage: "https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80",
   },
   {
-    name: "Tanvir Ahmed Siddiqui",
-    email: "tanvir.math@mentorlagbe.demo",
-    role: "tutor",
-    plan: "free",
-    phone: "+880 1913-445566",
-    bio: "DU Applied Mathematics alumnus helping SSC, HSC, and A-Level students build clear problem-solving intuition.",
-    image: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80",
-  },
-  {
-    name: "Farhana Yasmin",
-    email: "farhana.tech@mentorlagbe.demo",
-    role: "tutor",
-    plan: "free",
-    phone: "+880 1614-556677",
-    bio: "Software engineer and ICT lecturer teaching Python, C++, web fundamentals, and HSC ICT board preparation.",
-    image: "https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=400&q=80",
+    name: "Nusrat Jahan",
+    email: "nusrat.jahan@bechedaw.demo",
+    businessName: "Nusrat's Edit",
+    businessDescription: "Everyday fashion and useful finds.",
+    phone: "+880 1912-567890",
+    address: "Panchlaish, Chattogram",
+    profileImage: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80",
   },
 ];
 
-const DEMO_STUDENTS = [
+const listings = [
   {
-    name: "Sadia Afrin",
-    email: "sadia.student@mentorlagbe.demo",
-    role: "student",
-    plan: "pro",
-    phone: "+880 1755-101010",
-    bio: "HSC 2027 Science student at Viqarunnisa Noon College.",
-    image: "",
+    title: "Samsung Galaxy S23, 256GB",
+    description: "Clean, carefully used Galaxy S23 with 256GB storage, original box, and a clear display. Meet-up available in Dhaka.",
+    price: 52000,
+    categorySlug: "electronics",
+    condition: "like-new",
+    location: "Bashundhara, Dhaka",
+    image: "https://images.unsplash.com/photo-1678911820864-e2c567c655d7?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[1].email,
   },
   {
-    name: "Mehedi Hasan",
-    email: "mehedi.student@mentorlagbe.demo",
-    role: "student",
-    plan: "free",
-    phone: "+880 1766-202020",
-    bio: "O-Level candidate preparing for Mathematics and Physics.",
-    image: "",
-  },
-];
-
-const now = Date.now();
-const dayMs = 24 * 60 * 60 * 1000;
-
-const DEMO_TUITIONS = [
-  {
-    title: "HSC Physics Problem-Solving Batch",
-    subject: "Physics",
-    classLevel: "HSC",
-    mode: "Offline",
-    location: "Dhanmondi 27, Dhaka",
-    monthlyFee: 6000,
-    daysPerWeek: 4,
-    bannerImage: "https://images.unsplash.com/photo-1636466497217-26a8cbeaf0aa?auto=format&fit=crop&w=1000&q=80",
-    description: "Structured mechanics, electricity, and modern physics batch covering board CQ, MCQ strategies, and weekly problem sets with individual script feedback.",
-    tutorEmail: "rafiq.physics@mentorlagbe.demo",
-    tutorName: "Dr. Rafiqul Islam",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 1 * dayMs),
+    title: "Solid teak reading desk",
+    description: "Sturdy compact teak desk with two drawers, ideal for a study corner or home office. Minor signs of use.",
+    price: 14500,
+    categorySlug: "home-living",
+    condition: "used",
+    location: "Dhanmondi, Dhaka",
+    image: "https://images.unsplash.com/photo-1494438639946-1ebd1d20bf85?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[0].email,
   },
   {
-    title: "IELTS Band 7.5+ Intensive Online",
-    subject: "IELTS",
-    classLevel: "Professional",
-    mode: "Online",
-    location: "Zoom & Google Classroom",
-    monthlyFee: 7500,
-    daysPerWeek: 3,
-    bannerImage: "https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=1000&q=80",
-    description: "Focused 8-week Academic and General IELTS preparation featuring live speaking mocks, line-by-line Task 1 & 2 essay grading, and listening drills.",
-    tutorEmail: "nusrat.english@mentorlagbe.demo",
-    tutorName: "Nusrat Jahan Chowdhury",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 2 * dayMs),
+    title: "Canon EOS 200D II with 18-55mm lens",
+    description: "Entry-level DSLR in excellent working condition. Includes battery, charger, strap, and a 32GB memory card.",
+    price: 46500,
+    categorySlug: "electronics",
+    condition: "like-new",
+    location: "Gulshan, Dhaka",
+    image: "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[1].email,
   },
   {
-    title: "HSC Higher Math Complete Track",
-    subject: "Higher Math",
-    classLevel: "HSC",
-    mode: "Offline",
+    title: "Handwoven cotton saree",
+    description: "Lightweight handwoven cotton saree in indigo and cream, with a matching blouse piece. Worn once.",
+    price: 3200,
+    categorySlug: "fashion",
+    condition: "like-new",
+    location: "Panchlaish, Chattogram",
+    image: "https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[2].email,
+  },
+  {
+    title: "Oxford English Dictionary, 3rd edition",
+    description: "Hardcover reference edition in very good condition. All pages are clean and intact.",
+    price: 1800,
+    categorySlug: "books-stationery",
+    condition: "used",
+    location: "Uttara, Dhaka",
+    image: "https://images.unsplash.com/photo-1544947950-fa07a98d237f?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[0].email,
+  },
+  {
+    title: "Yamaha FZ-S FI V3, 2021",
+    description: "Well-maintained, single-owner motorcycle with current registration and service records. Inspection welcome.",
+    price: 218000,
+    categorySlug: "vehicles",
+    condition: "used",
+    location: "Nasirabad, Chattogram",
+    image: "https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[1].email,
+  },
+  {
+    title: "Decathlon Riverside 500 bicycle",
+    description: "Comfortable hybrid bicycle with 9-speed gearing, recently serviced and ready to ride.",
+    price: 18500,
+    categorySlug: "sports-outdoors",
+    condition: "used",
     location: "Mirpur 10, Dhaka",
-    monthlyFee: 5000,
-    daysPerWeek: 3,
-    bannerImage: "https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=1000&q=80",
-    description: "Concept-first coaching for Matrices, Calculus, Vectors, and Trigonometry with graded bi-weekly chapter assessments and printed formula sheets.",
-    tutorEmail: "tanvir.math@mentorlagbe.demo",
-    tutorName: "Tanvir Ahmed Siddiqui",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 3 * dayMs),
+    image: "https://images.unsplash.com/photo-1485965120184-e220f721d03e?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[2].email,
   },
   {
-    title: "Python & C++ Foundations for Beginners",
-    subject: "Programming",
-    classLevel: "University",
-    mode: "Online",
-    location: "Google Meet & GitHub",
-    monthlyFee: 5500,
-    daysPerWeek: 3,
-    bannerImage: "https://images.unsplash.com/photo-1515879218367-8466d910aaa4?auto=format&fit=crop&w=1000&q=80",
-    description: "Hands-on mentorship covering variables, control flow, data structures, debugging, and two portfolio mini-projects tailored for first-year CSE students.",
-    tutorEmail: "farhana.tech@mentorlagbe.demo",
-    tutorName: "Farhana Yasmin",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 4 * dayMs),
-  },
-  {
-    title: "BUET & Engineering Admission Physics",
-    subject: "Physics",
-    classLevel: "Admission",
-    mode: "Offline",
-    location: "Farmgate, Dhaka",
-    monthlyFee: 8500,
-    daysPerWeek: 5,
-    bannerImage: "https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=1000&q=80",
-    description: "High-intensity written exam preparation solving past 15 years of BUET, CKET, and DU physics questions with rapid shortcut checks and concept proofs.",
-    tutorEmail: "rafiq.physics@mentorlagbe.demo",
-    tutorName: "Dr. Rafiqul Islam",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 5 * dayMs),
-  },
-  {
-    title: "HSC ICT Board Prep & HTML/C Lab",
-    subject: "ICT",
-    classLevel: "HSC",
-    mode: "Online",
-    location: "Zoom Live Lab",
-    monthlyFee: 3200,
-    daysPerWeek: 2,
-    bannerImage: "https://images.unsplash.com/photo-1461749280684-dccba630e2f6?auto=format&fit=crop&w=1000&q=80",
-    description: "Practical walkthroughs of number systems, logic gates, HTML tables, C programming, and SQL queries aligned strictly to the NCTB syllabus.",
-    tutorEmail: "farhana.tech@mentorlagbe.demo",
-    tutorName: "Farhana Yasmin",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 6 * dayMs),
-  },
-  {
-    title: "O-Level Chemistry Concept Builder",
-    subject: "Chemistry",
-    classLevel: "O-Level",
-    mode: "Offline",
-    location: "Uttara Sector 7, Dhaka",
-    monthlyFee: 6500,
-    daysPerWeek: 3,
-    bannerImage: "https://images.unsplash.com/photo-1532187863486-abf9dbad1b69?auto=format&fit=crop&w=1000&q=80",
-    description: "Cambridge CAIE focused tuition covering stoichiometry, bonding, organic reactions, and past paper mark-scheme technique in small groups of six.",
-    tutorEmail: "rafiq.physics@mentorlagbe.demo",
-    tutorName: "Dr. Rafiqul Islam",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 7 * dayMs),
-  },
-  {
-    title: "SSC General Mathematics Mastery",
-    subject: "Mathematics",
-    classLevel: "SSC",
-    mode: "Offline",
-    location: "Agrabad, Chattogram",
-    monthlyFee: 3500,
-    daysPerWeek: 3,
-    bannerImage: "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=1000&q=80",
-    description: "Clear geometry proofs, algebra factorization, statistics, and trigonometry drills designed to eliminate math anxiety before SSC board exams.",
-    tutorEmail: "tanvir.math@mentorlagbe.demo",
-    tutorName: "Tanvir Ahmed Siddiqui",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 8 * dayMs),
-  },
-  {
-    title: "O-Level English Language & Writing",
-    subject: "English",
-    classLevel: "O-Level",
-    mode: "Online",
-    location: "Google Meet",
-    monthlyFee: 4800,
-    daysPerWeek: 2,
-    bannerImage: "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=1000&q=80",
-    description: "Weekly directed writing, narrative composition, summary precision, and reading comprehension workshops with annotated feedback on every draft.",
-    tutorEmail: "nusrat.english@mentorlagbe.demo",
-    tutorName: "Nusrat Jahan Chowdhury",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 9 * dayMs),
-  },
-  {
-    title: "A-Level Biology & Medical Foundation",
-    subject: "Biology",
-    classLevel: "A-Level",
-    mode: "Offline",
+    title: "Dyson Supersonic hair dryer",
+    description: "Authentic Supersonic hair dryer with diffuser and presentation case. Used lightly and works perfectly.",
+    price: 38500,
+    categorySlug: "beauty-personal-care",
+    condition: "like-new",
     location: "Banani, Dhaka",
-    monthlyFee: 7000,
-    daysPerWeek: 3,
-    bannerImage: "https://images.unsplash.com/photo-1530026405186-ed1f139313f8?auto=format&fit=crop&w=1000&q=80",
-    description: "Cell biology, genetics, human physiology, and microscopy practice tailored to Edexcel and Cambridge A-Level paper structures.",
-    tutorEmail: "nusrat.english@mentorlagbe.demo",
-    tutorName: "Nusrat Jahan Chowdhury",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 10 * dayMs),
+    image: "https://images.unsplash.com/photo-1522338242992-e1a54906a8da?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[0].email,
   },
   {
-    title: "HSC Accounting & Financial Statements",
-    subject: "Accounting",
-    classLevel: "HSC",
-    mode: "Offline",
+    title: "LEGO City passenger train set",
+    description: "Complete passenger train set with track, remote, and instructions. Bricks sorted and gently used.",
+    price: 9500,
+    categorySlug: "baby-kids",
+    condition: "used",
+    location: "Agrabad, Chattogram",
+    image: "https://images.unsplash.com/photo-1560961911-ba7ef651a56c?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[2].email,
+  },
+  {
+    title: "Apple MacBook Air M1, 8GB / 256GB",
+    description: "Fast, reliable M1 MacBook Air with healthy battery, original charger, and no display marks.",
+    price: 74500,
+    categorySlug: "electronics",
+    condition: "used",
+    location: "Mohammadpur, Dhaka",
+    image: "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[1].email,
+  },
+  {
+    title: "Four-seat oak dining table",
+    description: "Solid oak dining table with a warm natural finish. Seats four comfortably; chairs available separately.",
+    price: 27000,
+    categorySlug: "home-living",
+    condition: "used",
+    location: "Khulshi, Chattogram",
+    image: "https://images.unsplash.com/photo-1617806118233-18e1de247200?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[0].email,
+  },
+  {
+    title: "Classic leather crossbody bag",
+    description: "Genuine leather crossbody bag with adjustable strap and secure inner pocket. Carefully maintained.",
+    price: 4200,
+    categorySlug: "fashion",
+    condition: "like-new",
+    location: "Banani, Dhaka",
+    image: "https://images.unsplash.com/photo-1548036328-c9fa89d128fa?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[2].email,
+  },
+  {
+    title: "Nikon Z50 mirrorless camera kit",
+    description: "Nikon Z50 body with 16-50mm lens, two batteries, and a padded camera bag. Sensor is clean.",
+    price: 82000,
+    categorySlug: "electronics",
+    condition: "like-new",
+    location: "Dhanmondi, Dhaka",
+    image: "https://images.unsplash.com/photo-1502920917128-1aa500764cbd?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[1].email,
+  },
+  {
+    title: "Bangla Academy complete poetry collection",
+    description: "A curated set of twelve Bangla poetry books with intact covers and clean pages. Great for a home library.",
+    price: 2600,
+    categorySlug: "books-stationery",
+    condition: "used",
     location: "Zindabazar, Sylhet",
-    monthlyFee: 3800,
-    daysPerWeek: 3,
-    bannerImage: "https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=1000&q=80",
-    description: "Step-by-step practice on journal entries, trial balances, bank reconciliations, and partnership accounts with timed board mock exams.",
-    tutorEmail: "tanvir.math@mentorlagbe.demo",
-    tutorName: "Tanvir Ahmed Siddiqui",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 11 * dayMs),
-  },
-  {
-    title: "Class 6–8 General Science & Math Boost",
-    subject: "General Science",
-    classLevel: "Class 6–8",
-    mode: "Online",
-    location: "Zoom Interactive",
-    monthlyFee: 2800,
-    daysPerWeek: 3,
-    bannerImage: "https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=1000&q=80",
-    description: "Friendly interactive evening classes reinforcing school homework, visual science concepts, and mental math speed for junior secondary learners.",
-    tutorEmail: "farhana.tech@mentorlagbe.demo",
-    tutorName: "Farhana Yasmin",
-    approvalStatus: "approved",
-    isActive: true,
-    createdAt: new Date(now - 12 * dayMs),
+    image: "https://images.unsplash.com/photo-1519682337058-a94d519337bc?auto=format&fit=crop&w=1200&q=85",
+    sellerEmail: sellers[0].email,
   },
 ];
 
 async function seed() {
   const db = await connectDB();
   const users = db.collection("users");
-  const tuitions = db.collection("tuitions");
-  const applications = db.collection("applications");
+  const categoryCollection = db.collection("categories");
+  const listingCollection = db.collection("listings");
+  const now = new Date();
 
   try {
-    let usersUpserted = 0;
-    for (const user of [...DEMO_TUTORS, ...DEMO_STUDENTS]) {
-      const res = await users.updateOne(
-        { email: user.email },
+    for (const category of categories) {
+      await categoryCollection.updateOne(
+        { slug: category.slug },
+        { $setOnInsert: { ...category, createdAt: now, updatedAt: now } },
+        { upsert: true },
+      );
+    }
+
+    for (const seller of sellers) {
+      await users.updateOne(
+        { email: seller.email },
         {
           $setOnInsert: {
-            ...user,
-            emailVerified: true,
-            createdAt: new Date(now - 20 * dayMs),
-            updatedAt: new Date(now - 20 * dayMs),
+            ...seller,
+            role: "seller",
+            sellerStatus: "approved",
+            isBanned: false,
+            wishlist: [],
+            createdAt: now,
+            updatedAt: now,
           },
         },
         { upsert: true },
       );
-      if (res.upsertedCount > 0) usersUpserted += 1;
     }
 
-    let tuitionsUpserted = 0;
-    const tuitionIdsByTitle = new Map();
-    for (const tuition of DEMO_TUITIONS) {
-      const res = await tuitions.updateOne(
-        { title: tuition.title, tutorEmail: tuition.tutorEmail },
+    for (const [index, listing] of listings.entries()) {
+      await listingCollection.updateOne(
+        { title: listing.title, sellerEmail: listing.sellerEmail },
         {
           $setOnInsert: {
-            ...tuition,
-            updatedAt: tuition.createdAt,
+            ...listing,
+            images: [listing.image],
+            status: "approved",
+            isFeatured: index < 4,
+            views: 0,
+            createdAt: new Date(now.getTime() - index * 86_400_000),
+            updatedAt: now,
           },
         },
         { upsert: true },
       );
-      if (res.upsertedCount > 0) tuitionsUpserted += 1;
-
-      const doc = await tuitions.findOne({
-        title: tuition.title,
-        tutorEmail: tuition.tutorEmail,
-      });
-      if (doc) tuitionIdsByTitle.set(tuition.title, doc);
     }
 
-    const sampleApps = [
-      {
-        title: "HSC Physics Problem-Solving Batch",
-        student: DEMO_STUDENTS[0],
-        preferredSchedule: "Sun, Tue, Thu 5:00 PM",
-        studentNote: "Looking to strengthen rotational mechanics before college test exams.",
-        status: "accepted",
-      },
-      {
-        title: "HSC Higher Math Complete Track",
-        student: DEMO_STUDENTS[0],
-        preferredSchedule: "Mon, Wed, Fri 4:30 PM",
-        studentNote: "Interested in calculus problem-solving sessions.",
-        status: "pending",
-      },
-      {
-        title: "O-Level Chemistry Concept Builder",
-        student: DEMO_STUDENTS[1],
-        preferredSchedule: "Sat, Mon, Wed 6:00 PM",
-        studentNote: "Need help with stoichiometry and past paper marking.",
-        status: "pending",
-      },
-    ];
-
-    let appsUpserted = 0;
-    for (const item of sampleApps) {
-      const t = tuitionIdsByTitle.get(item.title);
-      if (!t) continue;
-      const res = await applications.updateOne(
-        { tuitionId: t._id.toString(), studentEmail: item.student.email },
-        {
-          $setOnInsert: {
-            tuitionId: t._id.toString(),
-            tuitionTitle: t.title,
-            subject: t.subject,
-            monthlyFee: t.monthlyFee,
-            tutorEmail: t.tutorEmail,
-            studentName: item.student.name,
-            studentEmail: item.student.email,
-            studentPhone: item.student.phone,
-            preferredSchedule: item.preferredSchedule,
-            studentNote: item.studentNote,
-            status: item.status,
-            appliedAt: new Date(now - dayMs),
-          },
-        },
-        { upsert: true },
-      );
-      if (res.upsertedCount > 0) appsUpserted += 1;
-    }
-
-    console.log(
-      `Seed complete: +${usersUpserted} users, +${tuitionsUpserted} tuitions, +${appsUpserted} applications.`,
-    );
+    console.log(`Seed complete: ${categories.length} categories, ${listings.length} listings, ${sellers.length} demo seller records.`);
   } finally {
     await closeDB();
   }
 }
 
-seed().catch((err) => {
-  console.error("Seed failed:", err);
-  process.exit(1);
+seed().catch((error) => {
+  console.error("Seed failed:", error);
+  process.exitCode = 1;
 });

@@ -34,10 +34,13 @@ const sanitizeDbUser = (user) => ({
   name: user.name || "",
   email: user.email || "",
   image: user.image || "",
-  role: user.role || "student",
-  plan: user.plan || "free",
+  role: user.role || "user",
+  sellerStatus: user.sellerStatus || null,
+  isBanned: user.isBanned === true,
   phone: user.phone || "",
-  bio: user.bio || "",
+  businessName: user.businessName || "",
+  businessDescription: user.businessDescription || "",
+  address: user.address || "",
   createdAt: user.createdAt || null,
 });
 
@@ -71,8 +74,11 @@ export const verifyToken = async (req, res, next) => {
       return res.status(401).json({ message: "Account not found" });
     }
 
-    // Authoritative role and plan always come from MongoDB, never from the token or client.
+    // Authoritative role and account status always come from MongoDB.
     req.user = sanitizeDbUser(dbUser);
+    if (req.user.isBanned) {
+      return res.status(403).json({ message: "Account suspended" });
+    }
     req.authPayload = {
       sub: userId,
       iss: payload.iss,

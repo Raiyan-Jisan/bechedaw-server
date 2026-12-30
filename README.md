@@ -1,54 +1,54 @@
-# MentorLagbe Server
+# Bechedaw.com API
 
-REST API for MentorLagbe, built with Express.js and MongoDB. Authentication is handled by Better Auth in the client app; this server only verifies the JWT with `jose` and checks the user's role in MongoDB.
+Express API for the Bechedaw.com marketplace. Better Auth runs only in the
+client app; this server verifies its JWT using a module-scoped, cached JWKS
+client and reads account roles and status from MongoDB.
 
-**Live API:** https://mentorlagbe-serverside.vercel.app
-**Client repository:** https://github.com/Raiyan-Jisan/mentorlagbe-client
-**Server repository:** https://github.com/Raiyan-Jisan/mentorlagbe-server
+## Stack
 
-## Key features
-
-- JWT verification with `jose` and the Better Auth JWKS endpoint (issuer, audience and algorithm enforced)
-- Role middleware: `verifyStudent`, `verifyTutor`, `verifyAdmin` (role always read from MongoDB)
-- Four collections: users, tuitions, applications, payments
-- Server-side search, filters, sorting and pagination
-- Free tutor limit of 2 tuition posts enforced on the server
-- Stripe Checkout and server-side payment verification, idempotent through a unique index
-- ImgBB upload endpoint with file type, signature and size validation
-- Admin APIs for statistics, users, tuition approval and read-only transactions
-
-## API routes
-
-| Method | Route | Access | Description |
-|---|---|---|---|
-| GET | `/api/tuitions` | Public | Approved tuitions (`search`, `subject`, `classLevel`, `mode`, `sort`, `page`, `limit`) |
-| GET | `/api/tuitions/filters` | Public | Filter options |
-| GET | `/api/tuitions/:id` | Public | Tuition details |
-| GET | `/api/stats` | Public | Home page statistics |
-| GET/POST | `/api/tuitions/mine`, `/api/tuitions` | Tutor | My tuitions, create (free limit 2) |
-| PATCH/DELETE | `/api/tuitions/:id`, `/api/tuitions/:id/toggle` | Tutor, owner | Update, delete, open/close |
-| POST | `/api/applications` | Student | Apply (no duplicates) |
-| GET/DELETE | `/api/applications/mine`, `/api/applications/:id` | Student | My applications, cancel while pending |
-| GET/PATCH | `/api/applications/tutor`, `/api/applications/:id/status` | Tutor | Applicants, accept or reject while pending |
-| GET | `/api/dashboard/student`, `/api/dashboard/tutor` | Student, Tutor | Dashboard statistics |
-| GET/PATCH | `/api/users/me` | Signed in | Profile |
-| POST | `/api/uploads/image` | Signed in | ImgBB upload (multipart field `image`) |
-| POST | `/api/payments/create-checkout-session` | Student, Tutor | Start Stripe Checkout |
-| POST | `/api/payments/verify` | Student, Tutor | Verify payment and activate Pro |
-| GET | `/api/admin/stats`, `/api/admin/users`, `/api/admin/tuitions`, `/api/admin/transactions` | Admin | Admin data |
-| PATCH | `/api/admin/users/:id/role`, `/api/admin/tuitions/:id/approval` | Admin | Change role, approve or reject |
-
-## Tech stack and npm packages
-
-express, cors, dotenv, jose, mongodb, multer, stripe, nodemon.
+- Node.js, Express 5, MongoDB Node driver, and `jose`
+- ESLint flat config with `eslint-plugin-import`
+- Separate Next.js client and Express server repositories
 
 ## Run locally
 
-1. `npm install`
-2. Copy `.env.example` to `.env` and fill in the values
-3. `npm run dev` (runs on port 8000)
-4. Optional: `node seed.js` adds demo tutors, students and 12 approved tuitions
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env` and set the variables listed below.
+3. Start the server with `npm run dev` (port 8000 by default).
+4. Run `npm run seed` to add eight categories, fourteen approved listings, and
+   demo seller profile records.
 
-## Environment variables
+The seed creates no password accounts. To make test accounts, register a
+Buyer (`user`) or Seller (`seller`) through the client. To make an Admin test
+account, register a Buyer, then update that user's `role` to `admin` directly
+in the local MongoDB database. To approve a Seller test account, set its
+`sellerStatus` to `approved`. Use accounts and email addresses you control;
+the seeded demo seller records cannot sign in.
 
-`PORT`, `NODE_ENV`, `MONGODB_URI`, `MONGODB_DATABASE`, `CLIENT_URL`, `JWT_ISSUER`, `JWT_AUDIENCE`, `IMGBB_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_PRICE_TUTOR`, `STRIPE_PRICE_STUDENT`
+## Environment variable names
+
+`PORT`, `NODE_ENV`, `MONGODB_URI`, `MONGODB_DATABASE`, `CLIENT_URL`,
+`JWT_ISSUER`, `JWT_AUDIENCE`, `IMGBB_API_KEY`, and `STRIPE_SECRET_KEY`.
+`JWT_ISSUER` and `JWT_AUDIENCE` default to `CLIENT_URL`; do not set either to a
+localhost URL in production.
+
+## API foundation
+
+- `GET /` — API status
+- `GET /api/health` — MongoDB connectivity check
+- `/api/users`, `/api/categories`, `/api/listings`, `/api/orders`,
+  `/api/payments`, `/api/reviews`, `/api/seller-applications`, and
+  `/api/notifications` — modular API mount points
+
+Domain APIs are implemented in later project stages. MongoDB indexes are
+created on connection for all eight marketplace collections, including unique
+keys for category slugs, payment transaction IDs, payment order IDs, and
+review order IDs.
+
+## Project layout
+
+`server.js` starts the local HTTP server. `index.js` exports the Express app
+for Vercel. `src/app.js` configures middleware and mounts modules under
+`src/modules/<name>/`; each module has a route, controller, service, and model.
+Shared MongoDB configuration and JWT/role middleware live under `src/config/`
+and `src/middlewares/`.
