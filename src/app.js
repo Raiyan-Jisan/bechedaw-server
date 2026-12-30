@@ -13,6 +13,7 @@ import reviewsRouter from "./modules/reviews/route.js";
 import sellerApplicationsRouter from "./modules/sellerApplications/route.js";
 import notificationsRouter from "./modules/notifications/route.js";
 import wishlistRouter from "./modules/wishlist/route.js";
+import dashboardRouter from "./modules/dashboard/route.js";
 
 const app = express();
 
@@ -41,6 +42,7 @@ app.use("/api/reviews", reviewsRouter);
 app.use("/api/seller-applications", sellerApplicationsRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/wishlist", wishlistRouter);
+app.use("/api/dashboard", dashboardRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

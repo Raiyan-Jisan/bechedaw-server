@@ -3,6 +3,7 @@ import { notBanned, verifyAdmin, verifyUser } from "../../middlewares/verifyRole
 import { verifyToken } from "../../middlewares/verifyToken.js";
 import {
   createCheckoutSession,
+  listAdminTransactions,
   refundOrder,
   verifyCheckoutSession,
 } from "./controller.js";
@@ -13,6 +14,7 @@ const adminAuth = [verifyToken, notBanned, verifyAdmin];
 
 router.post("/create-checkout-session", ...buyerAuth, createCheckoutSession);
 router.post("/verify", ...buyerAuth, verifyCheckoutSession);
+router.get("/admin/transactions", ...adminAuth, listAdminTransactions);
 router.post("/admin/:orderId/refund", ...adminAuth, refundOrder);
 
 export default router;

@@ -24,6 +24,10 @@ function parsePage(query) {
   return { page, pageSize };
 }
 
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export function parseShippingAddress(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { error: "A shipping address is required" };
@@ -178,6 +182,17 @@ export async function listAdminOrders(req, res) {
       return res.status(400).json({ message: "Invalid payment status" });
     }
     filter.paymentStatus = paymentStatus;
+  }
+  const search = cleanString(req.query.search, 100);
+  if (search) {
+    const expression = new RegExp(escapeRegex(search), "i");
+    filter.$or = [
+      { listingTitle: expression },
+      { buyerName: expression },
+      { buyerEmail: expression },
+      { sellerName: expression },
+      { sellerEmail: expression },
+    ];
   }
   const db = await getDb();
   const result = await listOrders(db, filter, pagination.page, pagination.pageSize);

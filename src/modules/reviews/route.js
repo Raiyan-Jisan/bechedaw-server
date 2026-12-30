@@ -1,17 +1,24 @@
 import { Router } from "express";
-import { notBanned, verifyUser } from "../../middlewares/verifyRole.js";
+import { notBanned, verifyAdmin, verifyUser } from "../../middlewares/verifyRole.js";
 import { verifyToken } from "../../middlewares/verifyToken.js";
 import {
   createReview,
   getListingReviews,
   getMyReview,
+  listAdminReviews,
+  listMyReviews,
+  removeAdminReview,
 } from "./controller.js";
 
 const router = Router();
 const buyerAuth = [verifyToken, notBanned, verifyUser];
+const adminAuth = [verifyToken, notBanned, verifyAdmin];
 
 router.get("/listing/:listingId", getListingReviews);
+router.get("/mine", ...buyerAuth, listMyReviews);
 router.get("/mine/:orderId", ...buyerAuth, getMyReview);
 router.post("/", ...buyerAuth, createReview);
+router.get("/admin", ...adminAuth, listAdminReviews);
+router.delete("/admin/:id", ...adminAuth, removeAdminReview);
 
 export default router;

@@ -76,6 +76,100 @@ function paymentResponse(res, message, order, payment, status = 200) {
   });
 }
 
+function parsePage(query) {
+  const pageText = query.page === undefined ? "1" : String(query.page);
+  const limitText = query.limit === undefined ? "8" : String(query.limit);
+  if (!/^[1-9]\d*$/.test(pageText) || !/^[1-9]\d*$/.test(limitText)) {
+    return { error: "Page and limit must be positive integers" };
+  }
+  const page = Number(pageText);
+  const pageSize = Number(limitText);
+  if (!Number.isSafeInteger(page) || !Number.isSafeInteger(pageSize) || pageSize > 50) {
+    return { error: "Page must be valid and limit cannot exceed 50" };
+  }
+  return { page, pageSize };
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export async function listAdminTransactions(req, res) {
+  const pagination = parsePage(req.query);
+  if (pagination.error) return res.status(400).json({ message: pagination.error });
+  const status = cleanString(req.query.status, 20);
+  if (status && status !== "all" && !["paid", "refunded", "failed", "pending"].includes(status)) {
+    return res.status(400).json({ message: "Invalid transaction status" });
+  }
+  const search = cleanString(req.query.search, 100);
+  const pipeline = [];
+  if (status && status !== "all") pipeline.push({ $match: { status } });
+  pipeline.push(
+    {
+      $lookup: {
+        from: "orders",
+        let: { orderObjectId: { $convert: { input: "$orderId", to: "objectId", onError: null, onNull: null } } },
+        pipeline: [
+          { $match: { $expr: { $eq: ["$_id", "$$orderObjectId"] } } },
+          { $project: { listingTitle: 1, buyerEmail: 1, sellerEmail: 1 } },
+        ],
+        as: "order",
+      },
+    },
+    { $unwind: { path: "$order", preserveNullAndEmptyArrays: true } },
+  );
+  if (search) {
+    const expression = new RegExp(escapeRegex(search), "i");
+    pipeline.push({
+      $match: {
+        $or: [
+          { transactionId: expression },
+          { orderId: expression },
+          { buyerId: expression },
+          { sellerId: expression },
+          { "order.buyerEmail": expression },
+          { "order.sellerEmail": expression },
+          { "order.listingTitle": expression },
+        ],
+      },
+    });
+  }
+  pipeline.push({
+    $facet: {
+      metadata: [{ $count: "total" }],
+      transactions: [
+        { $sort: { createdAt: -1, _id: -1 } },
+        { $skip: (pagination.page - 1) * pagination.pageSize },
+        { $limit: pagination.pageSize },
+        { $project: {
+          _id: 1,
+          orderId: 1,
+          transactionId: 1,
+          amountBdt: 1,
+          amountUsd: 1,
+          currency: 1,
+          status: 1,
+          createdAt: 1,
+          refundedAt: 1,
+          buyerEmail: "$order.buyerEmail",
+          sellerEmail: "$order.sellerEmail",
+          listingTitle: "$order.listingTitle",
+        } },
+      ],
+    },
+  });
+  const db = await getDb();
+  const [result = { metadata: [], transactions: [] }] = await getCollection(db).aggregate(pipeline).toArray();
+  const total = result.metadata[0]?.total || 0;
+  return res.json({
+    transactions: result.transactions.map((transaction) => ({ ...transaction, _id: transaction._id.toString() })),
+    page: pagination.page,
+    totalPages: Math.ceil(total / pagination.pageSize),
+    total,
+    pageSize: pagination.pageSize,
+  });
+}
+
 async function getBuyerOrder(db, orderId, userId) {
   const order = await findOrder(db, orderId);
   if (!order || order.buyerId !== userId) return null;

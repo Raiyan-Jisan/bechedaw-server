@@ -1,4 +1,5 @@
 import { getDb } from "../../config/db.js";
+import { ObjectId } from "mongodb";
 import { cleanString, isValidObjectId } from "../../utils/validators.js";
 import { findOrder } from "../orders/service.js";
 import {
@@ -62,6 +63,112 @@ export async function getMyReview(req, res) {
   const db = await getDb();
   const review = await findReviewByOrder(db, req.params.orderId, req.user._id);
   return res.json({ review: review ? serializeReview(review) : null });
+}
+
+export async function listMyReviews(req, res) {
+  const pagination = parsePage(req.query);
+  if (pagination.error) return res.status(400).json({ message: pagination.error });
+  const db = await getDb();
+  const reviews = getCollection(db);
+  const filter = { buyerId: req.user._id };
+  const [total, rows] = await Promise.all([
+    reviews.countDocuments(filter),
+    reviews.find(filter).sort({ createdAt: -1, _id: -1 })
+      .skip((pagination.page - 1) * pagination.pageSize).limit(pagination.pageSize).toArray(),
+  ]);
+  return res.json({
+    reviews: rows.map(serializeReview),
+    page: pagination.page,
+    totalPages: Math.ceil(total / pagination.pageSize),
+    total,
+    pageSize: pagination.pageSize,
+  });
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export async function listAdminReviews(req, res) {
+  const pagination = parsePage(req.query);
+  if (pagination.error) return res.status(400).json({ message: pagination.error });
+  const ratingText = cleanString(req.query.rating, 1);
+  const search = cleanString(req.query.search, 100);
+  const match = {};
+  if (ratingText && ratingText !== "all") {
+    const rating = Number(ratingText);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      return res.status(400).json({ message: "Rating must be between 1 and 5" });
+    }
+    match.rating = rating;
+  }
+  const pipeline = [
+    { $match: match },
+    {
+      $lookup: {
+        from: "listings",
+        let: { listingObjectId: { $convert: { input: "$listingId", to: "objectId", onError: null, onNull: null } } },
+        pipeline: [
+          { $match: { $expr: { $eq: ["$_id", "$$listingObjectId"] } } },
+          { $project: { title: 1 } },
+        ],
+        as: "listing",
+      },
+    },
+    { $unwind: { path: "$listing", preserveNullAndEmptyArrays: true } },
+  ];
+  if (search) {
+    const expression = new RegExp(escapeRegex(search), "i");
+    pipeline.push({
+      $match: {
+        $or: [
+          { buyerName: expression },
+          { comment: expression },
+          { listingId: expression },
+          { orderId: expression },
+          { "listing.title": expression },
+        ],
+      },
+    });
+  }
+  pipeline.push({
+    $facet: {
+      metadata: [{ $count: "total" }],
+      reviews: [
+        { $sort: { createdAt: -1, _id: -1 } },
+        { $skip: (pagination.page - 1) * pagination.pageSize },
+        { $limit: pagination.pageSize },
+        { $project: {
+          _id: 1,
+          orderId: 1,
+          listingId: 1,
+          listingTitle: "$listing.title",
+          buyerName: 1,
+          rating: 1,
+          comment: 1,
+          createdAt: 1,
+        } },
+      ],
+    },
+  });
+  const db = await getDb();
+  const [result = { metadata: [], reviews: [] }] = await getCollection(db).aggregate(pipeline).toArray();
+  const total = result.metadata[0]?.total || 0;
+  return res.json({
+    reviews: result.reviews.map((review) => ({ ...review, _id: review._id.toString() })),
+    page: pagination.page,
+    totalPages: Math.ceil(total / pagination.pageSize),
+    total,
+    pageSize: pagination.pageSize,
+  });
+}
+
+export async function removeAdminReview(req, res) {
+  if (!isValidObjectId(req.params.id)) return res.status(404).json({ message: "Review not found" });
+  const db = await getDb();
+  const result = await getCollection(db).deleteOne({ _id: new ObjectId(req.params.id) });
+  if (result.deletedCount !== 1) return res.status(404).json({ message: "Review not found" });
+  return res.json({ message: "Review removed" });
 }
 
 export async function createReview(req, res) {
