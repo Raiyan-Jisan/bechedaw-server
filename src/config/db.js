@@ -43,6 +43,13 @@ async function ensureIndexes(db) {
         db.collection("orders").createIndex({ buyerId: 1, createdAt: -1 }),
         db.collection("orders").createIndex({ sellerId: 1, createdAt: -1 }),
         db.collection("orders").createIndex({ paymentStatus: 1, status: 1 }),
+        db.collection("orders").createIndex(
+          { buyerId: 1, listingId: 1 },
+          {
+            unique: true,
+            partialFilterExpression: { status: "pending", paymentStatus: "pending" },
+          },
+        ),
         db.collection("payments").createIndex({ transactionId: 1 }, { unique: true }),
         db.collection("payments").createIndex({ orderId: 1 }, { unique: true }),
         db.collection("reviews").createIndex({ orderId: 1 }, { unique: true }),
