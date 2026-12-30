@@ -28,7 +28,7 @@ export function sanitizeHistory(history) {
   });
 }
 
-export async function findMatchingListings(db, message, clientUrl) {
+export async function findMatchingListings(db, message) {
   const terms = extractSearchTerms(message);
   if (terms.length === 0) return [];
   const matches = terms.flatMap((term) => {
@@ -57,7 +57,6 @@ export async function findMatchingListings(db, message, clientUrl) {
     condition: listing.condition || "",
     location: listing.location || "",
     image: Array.isArray(listing.images) ? listing.images[0] || "" : listing.image || "",
-    url: `${clientUrl}/listings/${listing._id.toString()}`,
   }));
 }
 

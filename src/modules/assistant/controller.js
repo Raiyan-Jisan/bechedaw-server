@@ -1,5 +1,4 @@
 import { getDb } from "../../config/db.js";
-import { env } from "../../config/env.js";
 import {
   MAX_HISTORY_ITEMS,
   MAX_MESSAGE_LENGTH,
@@ -26,7 +25,7 @@ export async function chat(req, res) {
     ? req.body.history.slice(-MAX_HISTORY_ITEMS)
     : [];
   const db = await getDb();
-  const listings = await findMatchingListings(db, message, env.clientUrl);
+  const listings = await findMatchingListings(db, message);
   const reply = await generateAssistantReply(message, history, listings);
   return res.json({ ...reply, listings });
 }
