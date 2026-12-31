@@ -19,6 +19,7 @@ import {
   serializePayment,
   upsertPaymentLifecycle,
   markPaymentRecordStatus,
+  classifyCheckoutSession,
 } from "./service.js";
 
 class ListingUnavailableError extends Error {}
@@ -83,6 +84,121 @@ function paymentResponse(res, message, order, payment, status = 200) {
     order: serializeOrder(order),
     payment: serializePayment(payment),
   });
+}
+
+async function finalizePaidCheckoutSession(db, stripe, order, stripeSession, amountUsd, user) {
+  const payments = getCollection(db);
+  const existing = await payments.findOne({ orderId: order._id.toString() });
+  if (existing?.status === "refunded") {
+    return { order, payment: existing, message: "Payment was refunded", refunded: true };
+  }
+  if (existing?.status === "paid" &&
+      existing.transactionId === stripeSession.id &&
+      order.status === "confirmed" &&
+      order.paymentStatus === "paid") {
+    await ensurePaymentNotifications(db, order, existing);
+    return { order, payment: existing, message: "Payment already verified" };
+  }
+ if (order.status === "paid" || order.paymentStatus === "paid") {
+  if (existing?.status === "paid") {
+    if (existing.transactionId !== stripeSession.id) {
+      throw new OrderConflictError(
+        "Order is already paid by a different checkout session"
+      );
+    }
+
+    await ensurePaymentNotifications(db, order, existing);
+
+    return {
+      order,
+      payment: existing,
+      message: "Payment already verified",
+    };
+  }
+
+  throw new OrderConflictError(
+    "Order is already paid but the payment record does not match"
+  );
+}
+
+  const payment = paymentRecord(order, stripeSession, amountUsd, "paid");
+  const session = startSession();
+  let confirmedOrder = order;
+  let confirmedPayment = payment;
+  try {
+    await session.withTransaction(async () => {
+      const duplicate = await payments.findOne({ orderId: order._id.toString() }, { session });
+      if (duplicate?.status === "paid" &&
+          duplicate.transactionId !== stripeSession.id) {
+        throw new OrderConflictError("Order is already paid by a different checkout session");
+      }
+      if (duplicate?.status === "refunded") {
+        throw new OrderConflictError("Payment was refunded");
+      }
+
+      const listingUpdate = await db.collection("listings").updateOne(
+        {
+          _id: new ObjectId(order.listingId),
+          sellerId: order.sellerId,
+          status: { $in: ["approved", "active"] },
+          isRemoved: { $ne: true },
+          isDeleted: { $ne: true },
+        },
+        { $set: { status: "sold", soldAt: new Date(), soldOrderId: order._id.toString() } },
+        { session },
+      );
+      if (listingUpdate.matchedCount !== 1) {
+        throw new ListingUnavailableError("The listing sold before payment verification completed");
+      }
+
+      const now = new Date();
+      const orderUpdate = await getOrders(db).updateOne(
+        {
+          _id: order._id,
+          buyerId: user._id,
+          status: "pending",
+          paymentStatus: "pending",
+          stripeSessionId: stripeSession.id,
+        },
+        {
+          $set: {
+            status: "confirmed",
+            paymentStatus: "paid",
+            paidAt: now,
+            updatedAt: now,
+          },
+        },
+        { session },
+      );
+      if (orderUpdate.matchedCount !== 1) {
+        throw new OrderConflictError("Order changed before payment could be confirmed");
+      }
+
+      payment.createdAt = now;
+      payment.updatedAt = now;
+      await markPaymentRecordStatus(db, payment, session);
+      confirmedPayment = await payments.findOne({ orderId: order._id.toString() }, { session });
+      confirmedOrder = await getOrders(db).findOne({ _id: order._id }, { session });
+    });
+  } catch (error) {
+    if (error instanceof ListingUnavailableError) {
+      const refunded = await finalizeUnavailableListingRefund(db, stripe, order, stripeSession, amountUsd);
+      return {
+        order: refunded.order,
+        payment: refunded.payment,
+        message: refunded.alreadyPaid
+          ? "Payment already verified"
+          : "The listing sold during checkout; Stripe has been asked to refund your payment",
+        refunded: true,
+      };
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+
+  await ensurePaymentNotifications(db, confirmedOrder, confirmedPayment);
+  return { order: confirmedOrder, payment: confirmedPayment, message: "Payment verified" };
 }
 
 function parsePage(query) {
@@ -209,9 +325,21 @@ export async function createCheckoutSession(req, res) {
     if (order.stripeSessionId) {
       const priorSession = await stripe.checkout.sessions.retrieve(order.stripeSessionId);
       if (priorSession.status === "complete" && priorSession.payment_status === "paid") {
-        return res.status(409).json({
-          message: "Payment completed; verify the checkout session so the payment can be recorded or refunded",
-          sessionId: priorSession.id,
+        if (!sessionMatchesOrder(priorSession, order, req.user)) {
+          return res.status(403).json({ message: "Stripe session does not match this order and account" });
+        }
+        const amountUsd = getUsdAmount(order.priceBdt, env.bdtPerUsd);
+        if (priorSession.currency !== "usd" || priorSession.amount_total !== amountUsd * 100) {
+  return res.status(409).json({
+    message: "Stripe payment amount or currency does not match the order",
+  });
+}
+        const finalized = await finalizePaidCheckoutSession(db, stripe, order, priorSession, amountUsd, req.user);
+        return res.status(finalized.refunded ? 409 : 200).json({
+          verified: true,
+          message: finalized.message,
+          order: serializeOrder(finalized.order),
+          payment: serializePayment(finalized.payment),
         });
       }
       if (priorSession.status === "open") {
@@ -244,9 +372,19 @@ export async function createCheckoutSession(req, res) {
       return res.json({ url: existingSession.url, sessionId: existingSession.id });
     }
     if (existingSession.status === "complete" && existingSession.payment_status === "paid") {
-      return res.status(409).json({
-        message: "Payment completed; verify this checkout session",
-        sessionId: existingSession.id,
+      if (!sessionMatchesOrder(existingSession, order, req.user)) {
+        return res.status(403).json({ message: "Stripe session does not match this order and account" });
+      }
+      const amountUsd = getUsdAmount(order.priceBdt, env.bdtPerUsd);
+      if (existingSession.currency !== "usd" || existingSession.amount_total !== amountUsd * 100) {
+        return res.status(409).json({ message: "Stripe payment amount or currency does not match the order" });
+      }
+      const finalized = await finalizePaidCheckoutSession(db, stripe, order, existingSession, amountUsd, req.user);
+      return res.json({
+        verified: true,
+        message: finalized.message,
+        order: serializeOrder(finalized.order),
+        payment: serializePayment(finalized.payment),
       });
     }
   }
@@ -278,6 +416,24 @@ export async function createCheckoutSession(req, res) {
       const currentSession = await stripe.checkout.sessions.retrieve(current.stripeSessionId);
       if (currentSession.status === "open" && currentSession.url) {
         return res.json({ url: currentSession.url, sessionId: currentSession.id });
+      }
+      if (currentSession.status === "complete" && currentSession.payment_status === "paid") {
+        if (!sessionMatchesOrder(currentSession, current, req.user)) {
+          return res.status(403).json({ message: "Stripe session does not match this order and account" });
+        }
+        const amountUsd = getUsdAmount(current.priceBdt, env.bdtPerUsd);
+        if (currentSession.currency !== "usd" || currentSession.amount_total !== amountUsd * 100) {
+  return res.status(409).json({
+    message: "Stripe payment amount or currency does not match the order",
+  });
+}
+        const finalized = await finalizePaidCheckoutSession(db, stripe, current, currentSession, amountUsd, req.user);
+        return res.json({
+          verified: true,
+          message: finalized.message,
+          order: serializeOrder(finalized.order),
+          payment: serializePayment(finalized.payment),
+        });
       }
     }
     return res.status(409).json({ message: "Checkout is being prepared; try again shortly" });
@@ -525,15 +681,23 @@ export async function verifyCheckoutSession(req, res) {
   if (stripeSession.status !== "complete" || stripeSession.payment_status !== "paid") {
     const metadata = stripeSession.metadata || {};
     const failedOrderId = metadata.orderId;
+    const lifecycleStatus = classifyCheckoutSession(stripeSession);
     if (isValidObjectId(failedOrderId)) {
       const db = await getDb();
       const failedOrder = await findOrder(db, failedOrderId);
       if (failedOrder && failedOrder.buyerId === req.user._id) {
         const amountUsd = getUsdAmount(failedOrder.priceBdt, env.bdtPerUsd);
-        await upsertPaymentLifecycle(
-          db,
-          paymentRecord(failedOrder, stripeSession, amountUsd, "failed"),
-        );
+        if (lifecycleStatus !== "pending") {
+          await upsertPaymentLifecycle(
+            db,
+            paymentRecord(failedOrder, stripeSession, amountUsd, lifecycleStatus),
+          );
+        } else {
+          await upsertPaymentLifecycle(
+            db,
+            paymentRecord(failedOrder, stripeSession, amountUsd, "pending"),
+          );
+        }
       }
     }
     return res.status(409).json({ message: "Stripe has not confirmed a completed payment" });
@@ -577,9 +741,25 @@ export async function verifyCheckoutSession(req, res) {
       await ensurePaymentNotifications(db, order, existingPayment);
       return paymentResponse(res, "Payment was refunded because the listing sold", order, existingPayment);
     }
-    if (existingPayment.status === "paid" && order.paymentStatus === "paid") {
-      await ensurePaymentNotifications(db, order, existingPayment);
-      return paymentResponse(res, "Payment already verified", order, existingPayment);
+  if (existingPayment.status === "paid" && order.paymentStatus === "paid") {
+  if (existingPayment.transactionId !== stripeSession.id) {
+    return res.status(409).json({
+      message: "Order is already paid by a different checkout session",
+    });
+  }
+
+  await ensurePaymentNotifications(db, order, existingPayment);
+
+  return paymentResponse(
+    res,
+    "Payment already verified",
+    order,
+    existingPayment
+  );
+}
+    if (existingPayment.status === "paid" && order.status === "pending") {
+      const finalized = await finalizePaidCheckoutSession(db, stripe, order, stripeSession, amountUsd, req.user);
+      return paymentResponse(res, finalized.message, finalized.order, finalized.payment);
     }
   }
   if (order.paymentStatus === "paid") {

@@ -3,7 +3,7 @@ import test from "node:test";
 import { ObjectId } from "mongodb";
 import { parseShippingAddress } from "../orders/controller.js";
 import { sessionMatchesOrder } from "./controller.js";
-import { buildCheckoutSessionOptions, getUsdAmount, upsertPaymentLifecycle, markPaymentRecordStatus } from "./service.js";
+import { buildCheckoutSessionOptions, getUsdAmount, upsertPaymentLifecycle, markPaymentRecordStatus, classifyCheckoutSession } from "./service.js";
 
 test("BDT conversion rounds up and enforces a one-dollar minimum", () => {
   assert.equal(getUsdAmount(1, 120), 1);
@@ -160,4 +160,33 @@ test("retry after an expired session replaces the transaction ID without duplica
   assert.equal(insertCount, 1);
   assert.equal(record.status, "pending");
   assert.equal(record.transactionId, "retry-session");
+});
+
+test("open checkout sessions remain pending and only terminal states fail", () => {
+  assert.equal(classifyCheckoutSession({ status: "open", payment_status: "unpaid" }), "pending");
+  assert.equal(classifyCheckoutSession({ status: "expired", payment_status: "unpaid" }), "failed");
+  assert.equal(classifyCheckoutSession({ status: "complete", payment_status: "paid" }), "paid");
+  assert.equal(classifyCheckoutSession({ status: "complete", payment_status: "unpaid" }), "failed");
+});
+
+test("payment transaction mismatched to a different order is rejected", async () => {
+  const payments = {
+    findOne: async (filter) => {
+      if (filter.transactionId === "session-other") {
+        return { orderId: "order-other", transactionId: "session-other", status: "pending" };
+      }
+      return null;
+    },
+  };
+  const db = { collection: () => payments };
+  await assert.rejects(
+    upsertPaymentLifecycle(db, {
+      orderId: "order-current",
+      transactionId: "session-other",
+      status: "pending",
+      amountBdt: 120,
+      amountUsd: 1,
+    }),
+    /another order/,
+  );
 });

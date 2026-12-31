@@ -225,6 +225,14 @@ export async function browseListings(req, res) {
   if (searchOptions.error) return res.status(400).json({ message: searchOptions.error });
 
   const db = await getDb();
+  if (req.query.category) {
+    const category = await db.collection("categories").findOne({
+      slug: cleanString(req.query.category, 80).toLowerCase(),
+    }, { projection: { isActive: 1 } });
+    if (!category || category.isActive === false) {
+      searchOptions.filter._id = { $exists: false };
+    }
+  }
   const { total, rows } = await listPublicListings(
     db,
     searchOptions.filter,

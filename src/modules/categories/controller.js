@@ -82,11 +82,14 @@ export async function getPopularCategories(_req, res) {
     { $limit: 8 },
     { $lookup: { from: "categories", localField: "_id", foreignField: "slug", as: "category" } },
     { $unwind: "$category" },
+    { $match: { "category.isActive": { $ne: false } } },
     { $project: {
       _id: "$category._id",
       name: "$category.name",
       slug: "$category.slug",
       description: { $ifNull: ["$category.description", ""] },
+      image: { $ifNull: ["$category.image", ""] },
+      isActive: { $ne: ["$category.isActive", false] },
       listingCount: 1,
     } },
   ]).toArray();
@@ -101,7 +104,7 @@ export async function getPopularCategories(_req, res) {
 export async function getPublicCategory(req, res) {
   const db = await getDb();
   const category = await findCategory(db, req.params.id);
-  if (!category) return res.status(404).json({ message: "Category not found" });
+  if (!category || category.isActive === false) return res.status(404).json({ message: "Category not found" });
   return res.json({ category: serializeCategory(category) });
 }
 
