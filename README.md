@@ -5,7 +5,7 @@ pre-loved goods in Bangladesh. Better Auth runs only in the Next.js client;
 the API verifies JWTs with jose/JWKS and loads authoritative roles and account
 status from MongoDB.
 
-**Live URL:** `https://<your-production-api-domain>`
+**Live URL:** `https://<your-deployed-server-url>`
 
 ## Stack and packages
 
@@ -29,7 +29,7 @@ Never commit `.env` or other secrets.
 
 `PORT`, `NODE_ENV`, `MONGODB_URI`, `MONGODB_DATABASE`, `CLIENT_URL`,
 `JWT_ISSUER`, `JWT_AUDIENCE`, `IMGBB_API_KEY`, `STRIPE_SECRET_KEY`,
-`BDT_PER_USD`, `GEMINI_API_KEY`, and `GEMINI_MODEL`. The Gemini model defaults
+`BDT_PER_USD`, `STRIPE_WEBHOOK_SECRET`, `GEMINI_API_KEY`, and `GEMINI_MODEL`. The Gemini model defaults
 to `gemini-2.5-flash`. JWT issuer and audience default to `CLIENT_URL`; do not
 set localhost values for them in production.
 
@@ -63,15 +63,17 @@ exact MongoDB records, and the assistant is instructed not to invent titles,
 prices, or availability. If the key is unset or generation fails, the API
 returns a friendly degraded response and any verified matches.
 
-## Stripe flow (no webhooks)
+## Stripe flow
 
 The server reads BDT prices from MongoDB and creates Stripe Checkout Sessions
 in USD using `ceil(priceBdt / BDT_PER_USD)` with a minimum of USD 1 (default
 120 BDT/USD). On return, the client asks the server to retrieve the Checkout
 Session from Stripe. The API validates completion, payment status, metadata,
 buyer, amount, and currency, then transactionally records the unique payment,
-confirms the order, and conditionally marks the listing sold. The project
-does not use webhooks; cancelled orders remain retryable.
+confirms the order, and conditionally marks the listing sold. The signature-verified
+`POST /api/payments/webhook` endpoint processes `checkout.session.completed`,
+so payment confirmation does not depend on the buyer reaching the success page.
+Configure `STRIPE_WEBHOOK_SECRET` for that route. Cancelled orders remain retryable.
 
 ## Roles and test accounts
 
@@ -81,9 +83,9 @@ accounts with email addresses you control:
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Admin | `<admin-test-email>` | `<set-locally>` |
-| Buyer | `<buyer-test-email>` | `<set-locally>` |
-| Seller | `<seller-test-email>` | `<set-locally>` |
+| Admin | `admin@bechedaw.test` | `<set-in-ADMIN_PASSWORD>` |
+| Buyer | `buyer@bechedaw.test` | `<set-locally>` |
+| Seller | `seller@bechedaw.test` | `<set-locally>` |
 
 Change a local test account's role/status directly in the development
 database as needed. Do not use production accounts or credentials in docs.
