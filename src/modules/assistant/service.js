@@ -6,8 +6,8 @@ const ai = env.geminiApiKey ? new GoogleGenAI({ apiKey: env.geminiApiKey }) : nu
 const stopWords = new Set([
   "about", "after", "also", "and", "any", "are", "available", "buy", "can", "cheap",
   "find", "for", "from", "have", "hello", "help", "hey", "looking", "need", "please",
-  "price", "sell", "show", "some", "that", "the", "there", "this", "want", "what",
-  "with", "would",
+  "price",   "sell", "show", "some", "that", "the", "there", "this", "under", "want", "what",
+  "with", "would", "bdt",
 ]);
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -32,7 +32,7 @@ export function redactSensitiveText(text) {
   if (typeof text !== "string") return "";
   return text
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "[email]")
-    .replace(/(?:\+?88)?0?1[3-9]\d(?:[\s-]?\d){8}\b/g, "[phone]")
+    .replace(/(?:\+?880|0)?1[3-9]\d{8}\b/g, "[phone]")
     .replace(/\b(?:\d[ -]*?){13,19}\b/g, "[card]")
     .replace(/\b(?:password|passwd|secret|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|private key)\b\s*(?:is|are|:|=)\s*\S+/gi, "[secret]")
     .replace(/\b(?:bearer\s+[a-z0-9._~-]{12,}|(?:sk|pk|ghp|github_pat)_[a-z0-9_-]{16,}|AIza[0-9a-z_-]{30,})\b/gi, "[secret]");
