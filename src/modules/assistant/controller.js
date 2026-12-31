@@ -36,7 +36,7 @@ export async function chat(req, res) {
     ? req.body.history.slice(-MAX_HISTORY_ITEMS)
     : [];
   const db = await getDb();
-  const listings = await findMatchingListings(db, message);
+  const listings = await findMatchingListings(db, message, history);
   const reply = await generateAssistantReply(message, history, listings);
   return res.json({ ...reply, listings });
 }

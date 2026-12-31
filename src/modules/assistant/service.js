@@ -13,6 +13,23 @@ const stopWords = new Set([
   "used", "like", "refurbished",
 ]);
 
+// Words that shape a question but never name a product.
+const fillerWords = new Set([
+  "how", "does", "what", "when", "where", "why", "who", "which", "work", "works", "mean", "means",
+  "payment", "payments", "pay", "paid", "review", "reviews", "refund", "refunds", "order", "orders",
+  "shipping", "delivery", "condition", "conditions", "category", "categories", "account", "seller",
+  "buyer", "selling", "buying", "bechedaw", "marketplace", "market", "listing", "listings", "item",
+  "items", "product", "products", "one", "ones", "just", "only", "more", "else", "other", "others",
+  "another", "anything", "something", "cheaper", "cheapest", "you", "your", "get", "got", "its",
+  "them", "those", "these", "not", "but",
+]);
+const synonyms = {
+  phone: ["phone", "smartphone", "galaxy", "iphone"],
+  bike: ["bike", "motorcycle", "motorbike", "bicycle"],
+  laptop: ["laptop", "macbook", "notebook"],
+};
+const followUpPattern = /\b(cheaper|cheapest|just one|only one|any more|anything else|any other|another|more|others?)\b/i;
+
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export function containsPrivateMaterial(text) {
@@ -27,7 +44,8 @@ export function containsPrivateMaterial(text) {
 export function extractSearchTerms(message) {
   return [...new Set(
     (message.toLowerCase().match(/[a-z0-9]{3,}/g) || [])
-      .filter((term) => !stopWords.has(term) && !/^\d+$/.test(term)),
+      .filter((term) => !stopWords.has(term) && !fillerWords.has(term) && !/^\d+(k|lakh|lac)?$/.test(term))
+      .map((term) => (term.length > 3 && term.endsWith("s") && !term.endsWith("ss") ? term.slice(0, -1) : term)),
   )].slice(0, 5);
 }
 
@@ -100,9 +118,47 @@ function safePublicText(value) {
   return containsPrivateMaterial(value) ? "[content withheld]" : value.slice(0, 120);
 }
 
-export async function findMatchingListings(db, message) {
-  const terms = extractSearchTerms(message);
-  const parsed = parseListingFilters(message);
+const wordsFor = (term) => synonyms[term] || [term];
+
+// A title hit counts double, so the named product beats a listing that only shares a spec.
+function scoreListing(listing, terms) {
+  return terms.reduce((total, term) => {
+    const pattern = new RegExp(`\\b(?:${wordsFor(term).map(escapeRegex).join("|")})`, "i");
+    if (pattern.test(listing.title || "")) return total + 2;
+    return total + (pattern.test(`${listing.description || ""} ${listing.categorySlug || ""}`) ? 1 : 0);
+  }, 0);
+}
+
+function previousSearch(history) {
+  if (!Array.isArray(history)) return null;
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const item = history[index];
+    if (item?.role === "user" && typeof item.text === "string" && extractSearchTerms(item.text).length) {
+      return item.text;
+    }
+  }
+  return null;
+}
+
+export async function findMatchingListings(db, message, history = []) {
+  let terms = extractSearchTerms(message);
+  let parsed = parseListingFilters(message);
+  let cheaperThan = null;
+
+  if (!terms.length && followUpPattern.test(message)) {
+    const earlier = previousSearch(history);
+    if (!earlier) return [];
+    terms = extractSearchTerms(earlier);
+    parsed = { ...parseListingFilters(earlier), ...parsed };
+    if (/\bcheap(er|est)\b/i.test(message)) {
+      const shown = await findMatchingListings(db, earlier);
+      if (!shown.length) return [];
+      cheaperThan = Math.min(...shown.map((listing) => listing.priceBdt));
+    }
+  }
+
+  // Questions about the site name no product and carry no filter: show no cards.
+  if (!terms.length && !parsed.minPrice && !parsed.maxPrice && !parsed.location) return [];
   const and = [
     {
     status: { $in: ["approved", "active"] },
@@ -112,8 +168,8 @@ export async function findMatchingListings(db, message) {
   ];
   if (terms.length > 0) {
     and.push({
-      $or: terms.flatMap((term) => {
-        const expression = { $regex: escapeRegex(term), $options: "i" };
+      $or: terms.flatMap(wordsFor).flatMap((word) => {
+        const expression = { $regex: `\\b${escapeRegex(word)}`, $options: "i" };
         return [{ title: expression }, { description: expression }, { categorySlug: expression }];
       }),
     });
@@ -122,7 +178,7 @@ export async function findMatchingListings(db, message) {
   if (parsed.maxPrice) and.push({ price: { $lte: parsed.maxPrice } });
   if (parsed.condition) and.push({ condition: parsed.condition });
   if (parsed.location) and.push({ location: { $regex: escapeRegex(parsed.location), $options: "i" } });
-  if (and.length === 1 && terms.length === 0) return [];
+  if (cheaperThan !== null) and.push({ price: { $lt: cheaperThan } });
   const pipeline = [
     { $match: { $and: and } },
     {
@@ -136,11 +192,15 @@ export async function findMatchingListings(db, message) {
     { $unwind: "$seller" },
     { $match: { "seller.role": "seller", "seller.sellerStatus": "approved", "seller.isBanned": { $ne: true } } },
     { $sort: { isFeatured: -1, views: -1, createdAt: -1 } },
-    { $limit: 5 },
+    { $limit: 50 },
   ];
   const rows = await db.collection("listings").aggregate(pipeline).toArray();
 
-  return rows.map((listing) => ({
+  const scores = rows.map((listing) => scoreListing(listing, terms));
+  const best = Math.max(0, ...scores);
+  const matches = terms.length ? rows.filter((_, index) => scores[index] === best) : rows;
+
+  return matches.slice(0, 5).map((listing) => ({
     id: listing._id.toString(),
     title: listing.title || "",
     priceBdt: listing.price,
@@ -185,7 +245,8 @@ export async function generateAssistantReply(message, history, listings) {
           "Never invent or guess a listing, its title, price, condition, location, stock, or availability.",
           "Do not repeat listing titles, prices, conditions, locations, or availability in your reply; verified listing cards are shown separately.",
           "If matching records exist, briefly acknowledge the search and direct the user to the verified cards below.",
-          "If there are no matching records, say that you could not find a matching listing and suggest trying another search.",
+          "If the user asks how Bechedaw works or what a term means, answer that directly and do not mention searches or listings.",
+          "If the user was looking for an item and there are no matching records, say that you could not find a matching listing and suggest trying another search.",
           "Give accurate platform facts: buyers can browse approved listings, place an order, pay through Stripe, track shipping and delivery, and review delivered paid orders; sellers with approved status can create listings that enter pending review, manage sales and purchases, ship paid confirmed orders, and receive reviews; conditions are new, like-new, used or refurbished; categories and listings are moderated by admins; reviews require a delivered paid order and are limited to one per order.",
           "Keep replies brief, warm, and useful. Do not claim to have performed account actions or contacted support.",
         ].join(" "),
