@@ -71,12 +71,22 @@ export async function getFeaturedReviews(_req, res) {
             { $ne: ["$isRemoved", true] },
             { $ne: ["$isDeleted", true] },
           ] } } },
-          { $project: { title: 1 } },
+          { $project: { title: 1, sellerId: 1 } },
         ],
         as: "listing",
       },
     },
     { $unwind: "$listing" },
+    {
+      $lookup: {
+        from: "users",
+        let: { sellerObjectId: { $convert: { input: "$listing.sellerId", to: "objectId", onError: null, onNull: null } } },
+        pipeline: [{ $match: { $expr: { $eq: ["$_id", "$$sellerObjectId"] } } }, { $project: { role: 1, sellerStatus: 1, isBanned: 1 } }],
+        as: "seller",
+      },
+    },
+    { $unwind: "$seller" },
+    { $match: { "seller.role": "seller", "seller.sellerStatus": "approved", "seller.isBanned": { $ne: true } } },
     { $sort: { createdAt: -1, _id: -1 } },
     { $limit: 3 },
     { $project: {
@@ -207,6 +217,19 @@ export async function removeAdminReview(req, res) {
   return res.json({ message: "Review removed" });
 }
 
+export function buildReviewRecord(order, user, rating, comment, createdAt = new Date()) {
+  return {
+    orderId: order._id.toString(),
+    listingId: order.listingId,
+    sellerId: order.sellerId,
+    buyerId: user._id,
+    buyerName: user.name,
+    rating,
+    comment,
+    createdAt,
+  };
+}
+
 export async function createReview(req, res) {
   const orderId = cleanString(req.body?.orderId, 24);
   const rating = Number(req.body?.rating);
@@ -228,15 +251,7 @@ export async function createReview(req, res) {
     return res.status(409).json({ message: "Reviews are available only for delivered, paid orders" });
   }
 
-  const review = {
-    orderId,
-    listingId: order.listingId,
-    buyerId: req.user._id,
-    buyerName: req.user.name,
-    rating,
-    comment,
-    createdAt: new Date(),
-  };
+  const review = buildReviewRecord(order, req.user, rating, comment);
   try {
     const result = await getCollection(db).insertOne(review);
     return res.status(201).json({

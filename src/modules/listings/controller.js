@@ -270,7 +270,7 @@ export async function getListingDetails(req, res) {
         profileImage: sellerRecord.profileImage || sellerRecord.image || "",
       };
       const [rating] = await db.collection("reviews").aggregate([
-        { $match: { sellerId: listing.sellerId } },
+        { $match: { $or: [{ sellerId: listing.sellerId }, { listingId: listing._id.toString() }] } },
         { $group: { _id: null, average: { $avg: "$rating" }, count: { $sum: 1 } } },
       ]).toArray();
       if (rating) sellerRating = { average: Math.round(rating.average * 10) / 10, count: rating.count };
