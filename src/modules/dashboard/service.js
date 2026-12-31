@@ -162,6 +162,7 @@ export async function getSellerDashboardStats(db, sellerId) {
         total: { $sum: 1 },
         active: { $sum: { $cond: [{ $in: ["$status", ["approved", "active"]] }, 1, 0] } },
         pending: { $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] } },
+        sold: { $sum: { $cond: [{ $eq: ["$status", "sold"] }, 1, 0] } },
       } },
     ]),
     firstAggregate(orders, [
@@ -187,6 +188,7 @@ export async function getSellerDashboardStats(db, sellerId) {
       listings: listingTotals.total || 0,
       activeListings: listingTotals.active || 0,
       pendingListings: listingTotals.pending || 0,
+      soldListings: listingTotals.sold || 0,
       orders: orderTotals.total || 0,
       paidOrders: orderTotals.paidOrders || 0,
       revenueBdt: orderTotals.revenueBdt || 0,
@@ -200,8 +202,9 @@ export async function getSellerDashboardStats(db, sellerId) {
 export async function getBuyerDashboardStats(db, buyerId) {
   const orders = db.collection(collectionNames.orders);
   const users = db.collection(collectionNames.users);
+  const reviews = db.collection(collectionNames.reviews);
   const userFilter = getUserFilter(buyerId);
-  const [orderTotals, wishlistTotals, monthlyOrders, recentOrders] = await Promise.all([
+  const [orderTotals, wishlistTotals, monthlyOrders, recentOrders, recentReviews] = await Promise.all([
     firstAggregate(orders, [
       { $match: { buyerId } },
       { $group: {
@@ -223,6 +226,12 @@ export async function getBuyerDashboardStats(db, buyerId) {
       { $limit: 5 },
       { $project: { listingTitle: 1, listingImage: 1, priceBdt: 1, status: 1, paymentStatus: 1, createdAt: 1 } },
     ]),
+    groupedAggregate(reviews, [
+      { $match: { buyerId } },
+      { $sort: { createdAt: -1, _id: -1 } },
+      { $limit: 5 },
+      { $project: { listingTitle: 1, rating: 1, comment: 1, createdAt: 1 } },
+    ]),
   ]);
   return {
     totals: {
@@ -233,5 +242,6 @@ export async function getBuyerDashboardStats(db, buyerId) {
     },
     monthlyPurchases: fillMonths(monthlyOrders, { amountKey: "amountBdt" }),
     recentOrders,
+    recentReviews,
   };
 }
