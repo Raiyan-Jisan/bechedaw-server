@@ -54,6 +54,8 @@ export function serializePayment(payment) {
     amountUsd: payment.amountUsd,
     currency: payment.currency,
     status: payment.status,
+    method: payment.method || "stripe",
+    gatewayResponse: payment.gatewayResponse || null,
     refundedAt: payment.refundedAt || null,
     createdAt: payment.createdAt || null,
   };

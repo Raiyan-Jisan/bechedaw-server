@@ -37,6 +37,13 @@ function paymentRecord(order, stripeSession, amountUsd, status = "paid") {
     amountBdt: order.priceBdt,
     amountUsd,
     currency: "usd",
+    method: "stripe",
+    gatewayResponse: {
+      sessionId: stripeSession.id,
+      status: stripeSession.status || "",
+      paymentStatus: stripeSession.payment_status || status,
+      currency: stripeSession.currency || "usd",
+    },
     status,
     createdAt: now,
     updatedAt: now,
@@ -149,6 +156,7 @@ export async function listAdminTransactions(req, res) {
           amountUsd: 1,
           currency: 1,
           status: 1,
+          method: 1,
           createdAt: 1,
           refundedAt: 1,
           buyerEmail: "$order.buyerEmail",
@@ -516,6 +524,21 @@ export async function verifyCheckoutSession(req, res) {
 
   await ensurePaymentNotifications(db, confirmedOrder, confirmedPayment);
   return paymentResponse(res, "Payment verified", confirmedOrder, confirmedPayment, 200);
+}
+
+async function listPaymentsForParty(db, filter) {
+  const payments = await getCollection(db).find(filter).sort({ createdAt: -1, _id: -1 }).limit(50).toArray();
+  return payments.map(serializePayment);
+}
+
+export async function listMyPayments(req, res) {
+  const db = await getDb();
+  return res.json({ payments: await listPaymentsForParty(db, { buyerId: req.user._id }) });
+}
+
+export async function listSellerPayments(req, res) {
+  const db = await getDb();
+  return res.json({ payments: await listPaymentsForParty(db, { sellerId: req.user._id }) });
 }
 
 export async function refundOrder(req, res) {
