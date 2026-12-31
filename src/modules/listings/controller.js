@@ -97,6 +97,18 @@ function parsePrice(value, field) {
   return { value: price };
 }
 
+async function sellerCanSell(db, sellerId) {
+  if (!isValidObjectId(sellerId)) return false;
+  const seller = await db.collection("users").findOne(
+    { _id: new ObjectId(sellerId) },
+    { projection: { role: 1, sellerStatus: 1, isBanned: 1 } },
+  );
+  return Boolean(seller &&
+    seller.role === "seller" &&
+    seller.sellerStatus === "approved" &&
+    seller.isBanned !== true);
+}
+
 function makeSearchFilter(query) {
   const filter = {
     status: { $in: ["approved", "active"] },
@@ -108,6 +120,7 @@ function makeSearchFilter(query) {
     const expression = { $regex: escapeRegex(search), $options: "i" };
     filter.$or = [{ title: expression }, { description: expression }];
   }
+
   const featured = cleanString(query.featured, 5);
   if (featured && !["true", "false"].includes(featured)) {
     return { error: "featured must be true or false" };
@@ -239,8 +252,12 @@ export async function getListingDetails(req, res) {
   }
   const listing = await getCollection(db).findOne(filter, { projection: publicProjection });
   if (!listing) return res.status(404).json({ message: "Listing not found" });
+  if (!await sellerCanSell(db, listing.sellerId)) {
+    return res.status(404).json({ message: "Listing not found" });
+  }
 
   let seller = null;
+  let sellerRating = { average: 0, count: 0 };
   if (listing.sellerId && isValidObjectId(listing.sellerId)) {
     const sellerRecord = await db.collection("users").findOne(
       { _id: new ObjectId(listing.sellerId) },
@@ -252,11 +269,17 @@ export async function getListingDetails(req, res) {
         businessName: sellerRecord.businessName || "",
         profileImage: sellerRecord.profileImage || sellerRecord.image || "",
       };
+      const [rating] = await db.collection("reviews").aggregate([
+        { $match: { sellerId: listing.sellerId } },
+        { $group: { _id: null, average: { $avg: "$rating" }, count: { $sum: 1 } } },
+      ]).toArray();
+      if (rating) sellerRating = { average: Math.round(rating.average * 10) / 10, count: rating.count };
     }
   }
   return res.json({
     listing: serializeListing(listing),
     seller: seller || { name: listing.sellerName || "", businessName: "", profileImage: "" },
+    sellerRating,
   });
 }
 
@@ -429,9 +452,18 @@ export async function getAdminListings(req, res) {
   else if (req.query.removed === "false") filter.isRemoved = { $ne: true };
 
   const db = await getDb();
+  const sortMap = {
+    price_asc: { price: 1, _id: -1 },
+    price_desc: { price: -1, _id: -1 },
+    newest: { createdAt: -1, _id: -1 },
+    views: { views: -1, createdAt: -1, _id: -1 },
+  };
+  const sortName = cleanString(req.query.sort, 20);
+  const sort = sortMap[sortName] || sortMap.newest;
   const { total, rows } = await listAdminListings(
     db,
     filter,
+    sort,
     pagination.page,
     pagination.pageSize,
   );

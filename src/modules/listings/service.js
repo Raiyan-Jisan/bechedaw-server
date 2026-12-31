@@ -19,27 +19,34 @@ export function getOwnerFilter(user) {
 
 export async function listPublicListings(db, filter, sort, page, pageSize) {
   const listings = getCollection(db);
-  const [total, rows] = await Promise.all([
-    listings.countDocuments(filter),
-    listings.find(filter, {
-      projection: {
-        title: 1,
-        description: 1,
-        price: 1,
-        categorySlug: 1,
-        condition: 1,
-        location: 1,
-        images: 1,
-        image: 1,
-        sellerId: 1,
-        sellerName: 1,
-        isFeatured: 1,
-        views: 1,
-        createdAt: 1,
+  const pipeline = [
+    { $match: filter },
+    {
+      $lookup: {
+        from: "users",
+        let: { sellerObjectId: { $convert: { input: "$sellerId", to: "objectId", onError: null, onNull: null } } },
+        pipeline: [{ $match: { $expr: { $eq: ["$_id", "$$sellerObjectId"] } } }, { $project: { role: 1, sellerStatus: 1, isBanned: 1 } }],
+        as: "seller",
       },
-    }).sort(sort).skip((page - 1) * pageSize).limit(pageSize).toArray(),
-  ]);
-  return { total, rows };
+    },
+    { $unwind: "$seller" },
+    { $match: { "seller.role": "seller", "seller.sellerStatus": "approved", "seller.isBanned": { $ne: true } } },
+  ];
+  const [facet] = await listings.aggregate([
+    ...pipeline,
+    {
+      $facet: {
+        metadata: [{ $count: "total" }],
+        rows: [
+          { $sort: sort },
+          { $skip: (page - 1) * pageSize },
+          { $limit: pageSize },
+          { $project: { seller: 0 } },
+        ],
+      },
+    },
+  ]).toArray();
+  return { total: facet?.metadata[0]?.total || 0, rows: facet?.rows || [] };
 }
 
 export async function listSellerListings(db, user, page, pageSize) {
@@ -72,11 +79,11 @@ export async function findSellerListing(db, id, user) {
   });
 }
 
-export async function listAdminListings(db, filter, page, pageSize) {
+export async function listAdminListings(db, filter, sort, page, pageSize) {
   const listings = getCollection(db);
   const [total, rows] = await Promise.all([
     listings.countDocuments(filter),
-    listings.find(filter).sort({ createdAt: -1, _id: -1 })
+    listings.find(filter).sort(sort || { createdAt: -1, _id: -1 })
       .skip((page - 1) * pageSize).limit(pageSize).toArray(),
   ]);
   return { total, rows };
