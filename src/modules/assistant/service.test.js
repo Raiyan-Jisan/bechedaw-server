@@ -57,14 +57,20 @@ test("assistant history is bounded to recent, short user and model messages", ()
   assert.ok(safeHistory.every((item) => ["user", "model"].includes(item.role)));
 });
 
+test("assistant supports k and lakh prices and excludes filter words from item keywords", () => {
+  assert.equal(parseListingFilters("used iPhone under 30k").maxPrice, 30000);
+  assert.equal(parseListingFilters("laptop under 2 lakh").maxPrice, 200000);
+  assert.deepEqual(extractSearchTerms("used iPhone in Dhaka"), ["iphone"]);
+});
+
 test("assistant blocks private material and summarizes rather than forwarding history", () => {
   assert.equal(containsPrivateMaterial("My password is sample-secret"), true);
   assert.equal(containsPrivateMaterial("Find a used bicycle in Dhaka"), false);
   const history = sanitizeHistory([{ role: "user", text: "Contact me at buyer@example.test" }]);
-  assert.equal(history[0].parts[0].text, "A previous message was withheld for privacy.");
+  assert.equal(history[0].parts[0].text, "Contact me at [email]");
   assert.doesNotMatch(history[0].parts[0].text, /buyer@example\.test/);
   const safeHistory = sanitizeHistory([{ role: "user", text: "How do I sell a bicycle?" }]);
-  assert.equal(safeHistory[0].parts[0].text, "The user is asking about seller setup.");
+  assert.equal(safeHistory[0].parts[0].text, "How do I sell a bicycle?");
   assert.doesNotMatch(safeHistory[0].parts[0].text, /bicycle/);
 });
 

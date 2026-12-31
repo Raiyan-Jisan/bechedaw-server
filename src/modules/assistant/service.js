@@ -8,6 +8,9 @@ const stopWords = new Set([
   "find", "for", "from", "have", "hello", "help", "hey", "looking", "need", "please",
   "price",   "sell", "show", "some", "that", "the", "there", "this", "under", "want", "what",
   "with", "would", "bdt",
+  "in", "at", "near", "dhaka", "chattogram", "chittagong", "sylhet", "khulna",
+  "rajshahi", "rangpur", "barisal", "mymensingh", "gazipur", "new", "brand",
+  "used", "like", "refurbished",
 ]);
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -45,15 +48,21 @@ export function parseListingFilters(message) {
     .map((match) => Number(match[1].replace(/,/g, "")))
     .filter((value) => Number.isSafeInteger(value));
   const compact = text.replace(/,/g, "");
-  const under = compact.match(/(?:under|below|max(?:imum)?|less than)\s+(?:৳\s*)?(\d+)/);
-  const over = compact.match(/(?:over|above|min(?:imum)?|at least|from)\s+(?:৳\s*)?(\d+)/);
-  const between = compact.match(/between\s+(?:৳\s*)?(\d+)\s+(?:and|to)\s+(?:৳\s*)?(\d+)/);
+  const toAmount = (value, unit) => {
+    const amount = Number(value);
+    if (unit === "k" || unit === "thousand") return amount * 1000;
+    if (unit === "lakh" || unit === "lac") return amount * 100000;
+    return amount;
+  };
+  const under = compact.match(/(?:under|below|max(?:imum)?|less than)\s+(?:৳\s*)?(\d+(?:\.\d+)?)\s*(k|thousand|lakh|lac)?/);
+  const over = compact.match(/(?:over|above|min(?:imum)?|at least|from)\s+(?:৳\s*)?(\d+(?:\.\d+)?)\s*(k|thousand|lakh|lac)?/);
+  const between = compact.match(/between\s+(?:৳\s*)?(\d+(?:\.\d+)?)\s*(k|thousand|lakh|lac)?\s+(?:and|to)\s+(?:৳\s*)?(\d+(?:\.\d+)?)\s*(k|thousand|lakh|lac)?/);
   if (between) {
-    filters.minPrice = Number(between[1]);
-    filters.maxPrice = Number(between[2]);
+    filters.minPrice = toAmount(between[1], between[2]);
+    filters.maxPrice = toAmount(between[3], between[4]);
   } else {
-    if (under) filters.maxPrice = Number(under[1]);
-    if (over) filters.minPrice = Number(over[1]);
+    if (under) filters.maxPrice = toAmount(under[1], under[2]);
+    if (over) filters.minPrice = toAmount(over[1], over[2]);
   }
 
   if (!filters.minPrice && !filters.maxPrice && numbers.length === 1) {
@@ -80,8 +89,8 @@ export function sanitizeHistory(history) {
   return history.slice(-MAX_HISTORY_ITEMS).flatMap((item) => {
     if (!item || !["user", "model"].includes(item.role) || typeof item.text !== "string") return [];
     const text = containsPrivateMaterial(item.text)
-      ? "A previous message was withheld for privacy."
-      : summarizeForModel(item.text, []);
+      ? redactSensitiveText(item.text)
+      : redactSensitiveText(item.text).slice(0, 500);
     return text ? [{ role: item.role, parts: [{ text }] }] : [];
   });
 }
@@ -131,9 +140,22 @@ export async function findMatchingListings(db, message) {
   if (parsed.condition) and.push({ condition: parsed.condition });
   if (parsed.location) and.push({ location: { $regex: escapeRegex(parsed.location), $options: "i" } });
   if (and.length === 1 && terms.length === 0) return [];
-  const rows = await db.collection("listings").find({ $and: and }, {
-    projection: { title: 1, price: 1, categorySlug: 1, condition: 1, location: 1, images: 1, image: 1 },
-  }).sort({ isFeatured: -1, views: -1, createdAt: -1 }).limit(5).toArray();
+  const pipeline = [
+    { $match: { $and: and } },
+    {
+      $lookup: {
+        from: "users",
+        let: { sellerObjectId: { $convert: { input: "$sellerId", to: "objectId", onError: null, onNull: null } } },
+        pipeline: [{ $match: { $expr: { $eq: ["$_id", "$$sellerObjectId"] } } }, { $project: { role: 1, sellerStatus: 1, isBanned: 1 } }],
+        as: "seller",
+      },
+    },
+    { $unwind: "$seller" },
+    { $match: { "seller.role": "seller", "seller.sellerStatus": "approved", "seller.isBanned": { $ne: true } } },
+    { $sort: { isFeatured: -1, views: -1, createdAt: -1 } },
+    { $limit: 5 },
+  ];
+  const rows = await db.collection("listings").aggregate(pipeline).toArray();
 
   return rows.map((listing) => ({
     id: listing._id.toString(),
