@@ -14,6 +14,8 @@ const serializeCategory = (category) => ({
   name: category.name,
   slug: category.slug,
   description: category.description || "",
+  image: category.image || "",
+  isActive: category.isActive !== false,
   createdAt: category.createdAt || null,
   updatedAt: category.updatedAt || null,
 });
@@ -44,6 +46,13 @@ function parseCategoryInput(body, partial = false) {
   }
   if (!partial || body.description !== undefined) {
     input.description = cleanString(body.description, 300);
+  }
+  if (!partial || body.image !== undefined) {
+    input.image = cleanString(body.image, 500);
+  }
+  if (!partial || body.isActive !== undefined) {
+    if (typeof body.isActive !== "boolean") return { error: "isActive must be true or false" };
+    input.isActive = body.isActive;
   }
   return { input };
 }

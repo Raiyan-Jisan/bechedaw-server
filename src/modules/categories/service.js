@@ -11,7 +11,7 @@ export function getCategoryFilter(id) {
 }
 
 export async function listCategories(db) {
-  return getCollection(db).find({}).sort({ name: 1 }).toArray();
+  return getCollection(db).find({ isActive: { $ne: false } }).sort({ name: 1 }).toArray();
 }
 
 export async function listCategoriesForAdmin(db, query, page, pageSize) {
