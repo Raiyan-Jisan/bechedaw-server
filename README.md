@@ -4,14 +4,29 @@ The Bechedaw.com Express API serves a community marketplace for useful,
 pre-loved goods in Bangladesh. Better Auth runs only in the Next.js client;
 the API verifies JWTs with jose/JWKS and loads authoritative roles and account
 status from MongoDB.
+**Live URL:** https://bechedaw-server-black.vercel.app/
 
-**Live URL:** `https://<your-deployed-server-url>`
+## Stack and Packages
 
-## Stack and packages
+### Core Technologies
 
-Node.js, Express 5, MongoDB Node.js driver, `jose`, `stripe`,
-`@google/genai`, `dotenv`, and `multer`. Development tools include ESLint 10,
-`eslint-plugin-import`, `@eslint/js`, `globals`, and nodemon.
+- Node.js
+- Express 5.3.0
+- MongoDB Node.js Driver 7.9.1
+- jose 6.2.19 for JWT/JWKS verification
+- Stripe 23.4.0 for payment processing
+- Google GenAI 3.12.0 for the AI Shopping Assistant
+- dotenv 18.0.10 for environment configuration
+- Multer 2.5.0 for file uploads
+- CORS 2.8.6
+
+### Development Dependencies
+
+- ESLint 9.39.2
+- @eslint/js 9.39.2
+- eslint-plugin-import 2.32.0
+- globals 17.15.1
+- nodemon 3.1.14
 
 ## Run locally
 
@@ -75,20 +90,25 @@ confirms the order, and conditionally marks the listing sold. The signature-veri
 so payment confirmation does not depend on the buyer reaching the success page.
 Configure `STRIPE_WEBHOOK_SECRET` for that route. Cancelled orders remain retryable.
 
-## Roles and test accounts
+## Roles and Test Accounts
 
-`user` is the Buyer role; `seller` accounts remain pending until reviewed;
-`admin` accounts are never created through registration. Create local test
-accounts with email addresses you control:
+The API enforces role-based access control for three user roles:
+
+- **Buyer (`user`):** Can manage personal orders, reviews, and wishlist activities.
+- **Seller (`seller`):** Can manage listings and seller-related activities after approval.
+- **Admin (`admin`):** Has administrative access to manage users, listings, orders, seller applications, and platform activities.
+
+### Demo Login Credentials
+
+The following accounts are used for testing the deployed application:
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Admin | `admin@bechedaw.test` | `<set-in-ADMIN_PASSWORD>` |
-| Buyer | `buyer@bechedaw.test` | `<set-locally>` |
-| Seller | `seller@bechedaw.test` | `<set-locally>` |
+| Admin | admin3.demo@bechedaw.test | Admin12345demo |
+| Buyer | buyer.demo@bechedaw.test | BechedawBuyer#2026 |
+| Seller | seller.demo@bechedaw.test | BechedawSeller#2026lastday |
 
-Change a local test account's role/status directly in the development
-database as needed. Do not use production accounts or credentials in docs.
+**Note:** Authentication is handled through the Next.js client using Better Auth. The Express API verifies JWT tokens and checks user roles and account status from MongoDB. Seller access depends on approval status.
 
 ## Four implementation challenges
 
