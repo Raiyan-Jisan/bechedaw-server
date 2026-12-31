@@ -43,6 +43,33 @@ export async function findLatestForUser(db, userId) {
 
 export async function listPending(db, page, pageSize) {
   const applications = getCollection(db);
+  const legacySellers = await db.collection("users").find({
+    role: "seller",
+    sellerStatus: "pending",
+    isBanned: { $ne: true },
+  }, {
+    projection: { name: 1, email: 1, businessName: 1, businessDescription: 1, createdAt: 1 },
+  }).toArray();
+  const now = new Date();
+  await Promise.all(legacySellers.map((seller) => applications.updateOne(
+    { userId: seller._id.toString(), applicationType: "registration", status: "pending" },
+    {
+      $setOnInsert: {
+        userId: seller._id.toString(),
+        userName: seller.name || "",
+        userEmail: seller.email || "",
+        businessName: seller.businessName || "",
+        businessDescription: seller.businessDescription || "",
+        applicationType: "registration",
+        status: "pending",
+        documentType: null,
+        documentSize: 0,
+        createdAt: seller.createdAt || now,
+        updatedAt: now,
+      },
+    },
+    { upsert: true },
+  )));
   const query = { status: "pending" };
   const [total, rows] = await Promise.all([
     applications.countDocuments(query),
