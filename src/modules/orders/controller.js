@@ -48,7 +48,7 @@ export function parseShippingAddress(value) {
 }
 
 function isBuyerOrder(order, user) {
-  return user.role === "user" && order.buyerId === user._id;
+  return ["user", "seller"].includes(user.role) && order.buyerId === user._id;
 }
 
 function isSellerOrder(order, user) {

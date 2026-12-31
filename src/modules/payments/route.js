@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { notBanned, verifyAdmin, verifyUser } from "../../middlewares/verifyRole.js";
+import { notBanned, verifyAdmin, verifyBuyer } from "../../middlewares/verifyRole.js";
 import { verifyToken } from "../../middlewares/verifyToken.js";
 import {
   createCheckoutSession,
@@ -9,7 +9,7 @@ import {
 } from "./controller.js";
 
 const router = Router();
-const buyerAuth = [verifyToken, notBanned, verifyUser];
+const buyerAuth = [verifyToken, notBanned, verifyBuyer];
 const adminAuth = [verifyToken, notBanned, verifyAdmin];
 
 router.post("/create-checkout-session", ...buyerAuth, createCheckoutSession);

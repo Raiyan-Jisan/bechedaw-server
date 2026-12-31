@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { notBanned, verifyUser } from "../../middlewares/verifyRole.js";
+import { notBanned, verifyBuyer } from "../../middlewares/verifyRole.js";
 import { verifyToken } from "../../middlewares/verifyToken.js";
 import {
   addWishlistItem,
@@ -8,7 +8,7 @@ import {
 } from "./controller.js";
 
 const router = Router();
-const buyerAuth = [verifyToken, notBanned, verifyUser];
+const buyerAuth = [verifyToken, notBanned, verifyBuyer];
 
 router.get("/", ...buyerAuth, getWishlist);
 router.post("/:listingId", ...buyerAuth, addWishlistItem);

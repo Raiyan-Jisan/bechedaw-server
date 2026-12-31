@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { notBanned, verifyAdmin, verifyApprovedSeller, verifyUser } from "../../middlewares/verifyRole.js";
+import { notBanned, verifyAdmin, verifyApprovedSeller, verifyBuyer } from "../../middlewares/verifyRole.js";
 import { verifyToken } from "../../middlewares/verifyToken.js";
 import {
   createOrder,
@@ -12,7 +12,7 @@ import {
 } from "./controller.js";
 
 const router = Router();
-const buyerAuth = [verifyToken, notBanned, verifyUser];
+const buyerAuth = [verifyToken, notBanned, verifyBuyer];
 const sellerAuth = [verifyToken, notBanned, verifyApprovedSeller];
 const adminAuth = [verifyToken, notBanned, verifyAdmin];
 const signedIn = [verifyToken, notBanned];

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { verifyApprovedSeller, notBanned } from "../src/middlewares/verifyRole.js";
+import { verifyApprovedSeller, verifyBuyer, notBanned } from "../src/middlewares/verifyRole.js";
 import { isValidSellerDocument } from "../src/modules/sellerApplications/service.js";
 
 function responseDouble() {
@@ -39,6 +39,15 @@ test("approved sellers pass the seller gate", () => {
     () => { continued = true; },
   );
   assert.equal(continued, true);
+});
+
+test("buyers and sellers can pass the buyer-action gate", () => {
+  for (const role of ["user", "seller"]) {
+    const res = responseDouble();
+    let continued = false;
+    verifyBuyer({ user: { role } }, res, () => { continued = true; });
+    assert.equal(continued, true);
+  }
 });
 
 test("banned accounts are rejected by the shared guard", () => {
