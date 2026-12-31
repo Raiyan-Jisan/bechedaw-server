@@ -370,6 +370,102 @@ async function finalizeUnavailableListingRefund(db, stripe, order, stripeSession
   return { order: updatedOrder, payment: recordedPayment };
 }
 
+export async function handleStripeWebhook(req, res) {
+  const stripe = getStripe();
+  if (!stripe || !env.stripeWebhookSecret) {
+    return res.status(503).json({ message: "Stripe webhook is not configured" });
+  }
+  const signature = req.get("stripe-signature");
+  if (!signature) return res.status(400).json({ message: "Missing Stripe signature" });
+
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(req.body, signature, env.stripeWebhookSecret);
+  } catch (error) {
+    return res.status(400).json({ message: `Invalid Stripe webhook: ${error.message}` });
+  }
+  if (event.type !== "checkout.session.completed") return res.status(200).json({ received: true });
+
+  const stripeSession = event.data.object;
+  if (stripeSession.status !== "complete" || stripeSession.payment_status !== "paid") {
+    return res.status(200).json({ received: true });
+  }
+  const orderId = stripeSession.metadata?.orderId;
+  if (!isValidObjectId(orderId)) return res.status(400).json({ message: "Webhook has invalid order metadata" });
+
+  const db = await getDb();
+  const order = await findOrder(db, orderId);
+  if (!order) return res.status(404).json({ message: "Order not found" });
+  const metadata = stripeSession.metadata || {};
+  if (
+    metadata.orderId !== order._id.toString() ||
+    metadata.listingId !== order.listingId ||
+    metadata.buyerId !== order.buyerId ||
+    metadata.sellerId !== order.sellerId ||
+    metadata.buyerEmail?.toLowerCase() !== order.buyerEmail?.toLowerCase() ||
+    stripeSession.client_reference_id !== order._id.toString()
+  ) {
+    return res.status(400).json({ message: "Webhook session metadata does not match the order" });
+  }
+
+  const payments = getCollection(db);
+  const existing = await payments.findOne({ transactionId: stripeSession.id });
+  if (existing) {
+    await ensurePaymentNotifications(db, order, existing);
+    return res.status(200).json({ received: true, alreadyProcessed: true });
+  }
+  if (order.paymentStatus === "paid" || order.status !== "pending") {
+    return res.status(200).json({ received: true, alreadyProcessed: true });
+  }
+
+  const amountUsd = getUsdAmount(order.priceBdt, env.bdtPerUsd);
+  if (stripeSession.currency !== "usd" || stripeSession.amount_total !== amountUsd * 100) {
+    return res.status(400).json({ message: "Webhook amount or currency does not match the order" });
+  }
+
+  const payment = paymentRecord(order, stripeSession, amountUsd);
+  const session = startSession();
+  try {
+    await session.withTransaction(async () => {
+      const duplicate = await payments.findOne({ transactionId: stripeSession.id }, { session });
+      if (duplicate) return;
+      const listingUpdate = await db.collection("listings").updateOne(
+        {
+          _id: new ObjectId(order.listingId),
+          sellerId: order.sellerId,
+          status: { $in: ["approved", "active"] },
+          isRemoved: { $ne: true },
+          isDeleted: { $ne: true },
+        },
+        { $set: { status: "sold", soldAt: new Date(), soldOrderId: order._id.toString() } },
+        { session },
+      );
+      if (listingUpdate.matchedCount !== 1) throw new ListingUnavailableError("Listing unavailable");
+
+      const now = new Date();
+      const orderUpdate = await getOrders(db).updateOne(
+        { _id: order._id, status: "pending", paymentStatus: "pending", stripeSessionId: stripeSession.id },
+        { $set: { status: "confirmed", paymentStatus: "paid", paidAt: now, updatedAt: now } },
+        { session },
+      );
+      if (orderUpdate.matchedCount !== 1) throw new OrderConflictError("Order changed");
+      payment.createdAt = now;
+      payment.updatedAt = now;
+      await payments.insertOne(payment, { session });
+    });
+  } catch (error) {
+    if (error instanceof ListingUnavailableError) return res.status(409).json({ message: "Listing unavailable" });
+    if (error?.code === 11000) return res.status(200).json({ received: true, alreadyProcessed: true });
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+
+  const confirmedOrder = await findOrder(db, orderId);
+  await ensurePaymentNotifications(db, confirmedOrder, payment);
+  return res.status(200).json({ received: true });
+}
+
 export async function verifyCheckoutSession(req, res) {
   const sessionId = cleanString(req.body?.sessionId || req.body?.session_id, 255);
   if (!sessionId) return res.status(400).json({ message: "A Stripe session ID is required" });
