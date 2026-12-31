@@ -229,6 +229,13 @@ export async function createCheckoutSession(req, res) {
   if (listing.sellerId === req.user._id || listing.sellerEmail === req.user.email) {
     return res.status(403).json({ message: "You cannot pay for your own listing" });
   }
+  const seller = await db.collection("users").findOne(
+    isValidObjectId(listing.sellerId) ? { _id: new ObjectId(listing.sellerId) } : { id: listing.sellerId },
+    { projection: { role: 1, sellerStatus: 1, isBanned: 1 } },
+  );
+  if (!seller || seller.role !== "seller" || seller.sellerStatus !== "approved" || seller.isBanned === true) {
+    return res.status(409).json({ message: "This listing seller is not currently eligible to sell" });
+  }
 
   if (order.stripeSessionId) {
     const existingSession = await stripe.checkout.sessions.retrieve(order.stripeSessionId);
@@ -397,7 +404,8 @@ export async function handleStripeWebhook(req, res) {
     if (isValidObjectId(orderId)) {
       const db = await getDb();
       const failedOrder = await findOrder(db, orderId);
-      if (failedOrder) {
+      // An expired event for an older session must not mark the current attempt as failed.
+      if (failedOrder && failedOrder.stripeSessionId === stripeSession.id) {
         const amountUsd = getUsdAmount(failedOrder.priceBdt, env.bdtPerUsd);
         await upsertPaymentLifecycle(
           db,
@@ -569,7 +577,7 @@ export async function verifyCheckoutSession(req, res) {
       await ensurePaymentNotifications(db, order, existingPayment);
       return paymentResponse(res, "Payment was refunded because the listing sold", order, existingPayment);
     }
-    if (existingPayment.status === "paid" && order.paymentStatus === "paid" && order.status === "confirmed") {
+    if (existingPayment.status === "paid" && order.paymentStatus === "paid") {
       await ensurePaymentNotifications(db, order, existingPayment);
       return paymentResponse(res, "Payment already verified", order, existingPayment);
     }

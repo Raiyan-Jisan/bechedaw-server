@@ -76,32 +76,13 @@ export async function upsertPaymentLifecycle(db, payment) {
     if (existing.status === "paid" || existing.status === "refunded") {
       return existing;
     }
-    if (existing.status === payment.status) {
-      await payments.updateOne(
-        { _id: existing._id },
-        { $set: {
-          transactionId: payment.transactionId,
-          paymentIntentId: payment.paymentIntentId || existing.paymentIntentId || "",
-          amountBdt: payment.amountBdt,
-          amountUsd: payment.amountUsd,
-          currency: payment.currency || existing.currency || "usd",
-          method: payment.method || existing.method || "stripe",
-          gatewayResponse: payment.gatewayResponse || existing.gatewayResponse || null,
-          updatedAt: new Date(),
-        } },
-      );
-      return { ...existing, ...payment, gatewayResponse: payment.gatewayResponse || existing.gatewayResponse || null };
-    }
+    // A retry creates a new Checkout session, so the one record per order follows it.
+    const { _id, orderId, createdAt, ...fields } = payment;
     await payments.updateOne(
-      { _id: existing._id },
-      { $set: {
-        status: payment.status,
-        method: payment.method || existing.method || "stripe",
-        gatewayResponse: payment.gatewayResponse || existing.gatewayResponse || null,
-        updatedAt: new Date(),
-      } },
+      { _id: existing._id, status: { $nin: ["paid", "refunded"] } },
+      { $set: { ...fields, updatedAt: new Date() } },
     );
-    return { ...existing, ...payment, status: payment.status };
+    return { ...existing, ...fields };
   }
   try {
     await payments.insertOne(payment);
@@ -118,25 +99,15 @@ export async function upsertPaymentLifecycle(db, payment) {
 }
 
 export async function markPaymentRecordStatus(db, payment, session) {
-  const payments = getCollection(db);
-  const now = payment.createdAt || new Date();
-  const paidPayment = {
-    ...payment,
-    status: "paid",
-    createdAt: existingCreatedAt(payment),
-    updatedAt: now,
-  };
-  await payments.updateOne(
-    { orderId: payment.orderId },
+  // orderId and createdAt are written only on insert: MongoDB rejects a path in both $set and $setOnInsert.
+  const { _id, orderId, createdAt, status = "paid", ...fields } = payment;
+  await getCollection(db).updateOne(
+    { orderId },
     {
-      $set: paidPayment,
-      $setOnInsert: { orderId: payment.orderId, createdAt: now },
+      $set: { ...fields, status, updatedAt: new Date() },
+      $setOnInsert: { orderId, createdAt: createdAt || new Date() },
     },
     session ? { upsert: true, session } : { upsert: true },
   );
-  return paidPayment;
-}
-
-function existingCreatedAt(payment) {
-  return payment.createdAt instanceof Date ? payment.createdAt : new Date();
+  return { ...payment, status };
 }
