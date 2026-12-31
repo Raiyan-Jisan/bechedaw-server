@@ -79,9 +79,18 @@ export async function upsertPaymentLifecycle(db, payment) {
     if (existing.status === payment.status) {
       await payments.updateOne(
         { _id: existing._id },
-        { $set: { gatewayResponse: payment.gatewayResponse || existing.gatewayResponse || null, updatedAt: new Date() } },
+        { $set: {
+          transactionId: payment.transactionId,
+          paymentIntentId: payment.paymentIntentId || existing.paymentIntentId || "",
+          amountBdt: payment.amountBdt,
+          amountUsd: payment.amountUsd,
+          currency: payment.currency || existing.currency || "usd",
+          method: payment.method || existing.method || "stripe",
+          gatewayResponse: payment.gatewayResponse || existing.gatewayResponse || null,
+          updatedAt: new Date(),
+        } },
       );
-      return { ...existing, gatewayResponse: payment.gatewayResponse || existing.gatewayResponse || null };
+      return { ...existing, ...payment, gatewayResponse: payment.gatewayResponse || existing.gatewayResponse || null };
     }
     await payments.updateOne(
       { _id: existing._id },
@@ -106,4 +115,28 @@ export async function upsertPaymentLifecycle(db, payment) {
       : upsertPaymentLifecycle(db, payment);
   }
   return payment;
+}
+
+export async function markPaymentRecordStatus(db, payment, session) {
+  const payments = getCollection(db);
+  const now = payment.createdAt || new Date();
+  const paidPayment = {
+    ...payment,
+    status: "paid",
+    createdAt: existingCreatedAt(payment),
+    updatedAt: now,
+  };
+  await payments.updateOne(
+    { orderId: payment.orderId },
+    {
+      $set: paidPayment,
+      $setOnInsert: { orderId: payment.orderId, createdAt: now },
+    },
+    session ? { upsert: true, session } : { upsert: true },
+  );
+  return paidPayment;
+}
+
+function existingCreatedAt(payment) {
+  return payment.createdAt instanceof Date ? payment.createdAt : new Date();
 }

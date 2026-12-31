@@ -18,6 +18,7 @@ import {
   getUsdAmount,
   serializePayment,
   upsertPaymentLifecycle,
+  markPaymentRecordStatus,
 } from "./service.js";
 
 class ListingUnavailableError extends Error {}
@@ -213,18 +214,6 @@ export async function createCheckoutSession(req, res) {
           sessionId: priorSession.id,
         });
       }
-      const seller = await db.collection("users").findOne(
-        isValidObjectId(listing.sellerId)
-          ? { _id: new ObjectId(listing.sellerId) }
-          : { id: listing.sellerId },
-        { projection: { role: 1, sellerStatus: 1, isBanned: 1 } },
-      );
-      if (!seller ||
-        seller.role !== "seller" ||
-        seller.sellerStatus !== "approved" ||
-        seller.isBanned === true) {
-        return res.status(409).json({ message: "This listing seller is not currently eligible to sell" });
-      }
       if (priorSession.status === "open") {
         await stripe.checkout.sessions.expire(order.stripeSessionId);
       }
@@ -325,7 +314,7 @@ export async function createCheckoutSession(req, res) {
 }
 
 async function finalizeUnavailableListingRefund(db, stripe, order, stripeSession, amountUsd) {
-  const priorPayment = await getCollection(db).findOne({ transactionId: stripeSession.id });
+  const priorPayment = await getCollection(db).findOne({ orderId: order._id.toString() });
   if (priorPayment?.status === "paid") {
     const currentOrder = await findOrder(db, order._id.toString());
     await ensurePaymentNotifications(db, currentOrder, priorPayment);
@@ -378,7 +367,7 @@ async function finalizeUnavailableListingRefund(db, stripe, order, stripeSession
         }
         throw new OrderConflictError("Order changed while the refund was being recorded");
       }
-      await getCollection(db).insertOne(payment, { session });
+      await markPaymentRecordStatus(db, { ...payment, status: "refunded" }, session);
       updatedOrder = await db.collection("orders").findOne({ _id: order._id }, { session });
     });
   } finally {
@@ -448,10 +437,15 @@ export async function handleStripeWebhook(req, res) {
   }
 
   const payments = getCollection(db);
-  const existing = await payments.findOne({ transactionId: stripeSession.id });
+  const existing = await payments.findOne({ orderId: order._id.toString() });
   if (existing) {
-    await ensurePaymentNotifications(db, order, existing);
-    return res.status(200).json({ received: true, alreadyProcessed: true });
+    if (existing.status === "refunded") {
+      return res.status(200).json({ received: true, alreadyProcessed: true });
+    }
+    if (existing.status === "paid" && order.paymentStatus === "paid") {
+      await ensurePaymentNotifications(db, order, existing);
+      return res.status(200).json({ received: true, alreadyProcessed: true });
+    }
   }
   if (order.paymentStatus === "paid" || order.status !== "pending") {
     return res.status(200).json({ received: true, alreadyProcessed: true });
@@ -466,8 +460,11 @@ export async function handleStripeWebhook(req, res) {
   const session = startSession();
   try {
     await session.withTransaction(async () => {
-      const duplicate = await payments.findOne({ transactionId: stripeSession.id }, { session });
-      if (duplicate) return;
+      const duplicate = await payments.findOne({ orderId: order._id.toString() }, { session });
+      if (duplicate?.status === "paid") {
+        if (order.paymentStatus === "paid") return;
+      }
+      if (duplicate?.status === "refunded") return;
       const listingUpdate = await db.collection("listings").updateOne(
         {
           _id: new ObjectId(order.listingId),
@@ -490,7 +487,7 @@ export async function handleStripeWebhook(req, res) {
       if (orderUpdate.matchedCount !== 1) throw new OrderConflictError("Order changed");
       payment.createdAt = now;
       payment.updatedAt = now;
-      await payments.insertOne(payment, { session });
+      await markPaymentRecordStatus(db, payment, session);
     });
   } catch (error) {
     if (error instanceof ListingUnavailableError) {
@@ -558,18 +555,24 @@ export async function verifyCheckoutSession(req, res) {
   }
 
   const payments = getCollection(db);
-  const existingPayment = await payments.findOne({ transactionId: stripeSession.id });
+  const existingPayment = await payments.findOne({
+    $or: [
+      { orderId: order._id.toString() },
+      { transactionId: stripeSession.id },
+    ],
+  });
   if (existingPayment) {
     if (existingPayment.orderId !== order._id.toString() || existingPayment.buyerId !== req.user._id) {
       return res.status(409).json({ message: "Stripe transaction is linked to a different order" });
     }
-    await ensurePaymentNotifications(db, order, existingPayment);
-    return paymentResponse(
-      res,
-      existingPayment.status === "refunded" ? "Payment was refunded because the listing sold" : "Payment already verified",
-      order,
-      existingPayment,
-    );
+    if (existingPayment.status === "refunded") {
+      await ensurePaymentNotifications(db, order, existingPayment);
+      return paymentResponse(res, "Payment was refunded because the listing sold", order, existingPayment);
+    }
+    if (existingPayment.status === "paid" && order.paymentStatus === "paid" && order.status === "confirmed") {
+      await ensurePaymentNotifications(db, order, existingPayment);
+      return paymentResponse(res, "Payment already verified", order, existingPayment);
+    }
   }
   if (order.paymentStatus === "paid") {
     return res.status(409).json({ message: "Order is already paid by a different checkout session" });
@@ -584,14 +587,14 @@ export async function verifyCheckoutSession(req, res) {
   let confirmedPayment = payment;
   try {
     await session.withTransaction(async () => {
-      const duplicate = await payments.findOne({ transactionId: stripeSession.id }, { session });
+      const duplicate = await payments.findOne({ orderId: order._id.toString() }, { session });
       if (duplicate) {
         if (duplicate.orderId !== order._id.toString() || duplicate.buyerId !== req.user._id) {
           throw new OrderConflictError("Stripe transaction is linked to a different order");
         }
-        confirmedOrder = await getOrders(db).findOne({ _id: order._id }, { session });
-        confirmedPayment = duplicate;
-        return;
+        if (duplicate.status === "refunded") {
+          throw new OrderConflictError("Payment was refunded");
+        }
       }
 
       const listingUpdate = await db.collection("listings").updateOne(
@@ -634,7 +637,7 @@ export async function verifyCheckoutSession(req, res) {
 
       payment.createdAt = now;
       payment.updatedAt = now;
-      await payments.insertOne(payment, { session });
+      await markPaymentRecordStatus(db, payment, session);
       confirmedOrder = await getOrders(db).findOne({ _id: order._id }, { session });
     });
   } catch (error) {
@@ -661,7 +664,7 @@ export async function verifyCheckoutSession(req, res) {
       );
     }
     if (error?.code === 11000) {
-      const duplicate = await payments.findOne({ transactionId: stripeSession.id });
+      const duplicate = await payments.findOne({ orderId: order._id.toString() });
       if (duplicate?.orderId === order._id.toString() && duplicate.buyerId === req.user._id) {
         const currentOrder = await findOrder(db, orderId);
         await ensurePaymentNotifications(db, currentOrder, duplicate);

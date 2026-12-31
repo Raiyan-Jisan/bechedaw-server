@@ -3,7 +3,7 @@ import test from "node:test";
 import { ObjectId } from "mongodb";
 import { parseShippingAddress } from "../orders/controller.js";
 import { sessionMatchesOrder } from "./controller.js";
-import { buildCheckoutSessionOptions, getUsdAmount, upsertPaymentLifecycle } from "./service.js";
+import { buildCheckoutSessionOptions, getUsdAmount, upsertPaymentLifecycle, markPaymentRecordStatus } from "./service.js";
 
 test("BDT conversion rounds up and enforces a one-dollar minimum", () => {
   assert.equal(getUsdAmount(1, 120), 1);
@@ -88,7 +88,7 @@ test("shipping address validation trims fields and rejects incomplete addresses"
   assert.equal(parseShippingAddress({ city: "Dhaka" }).error, "Recipient name must be at least 2 characters");
 });
 
-test("pending and failed payment lifecycle updates one payment record", async () => {
+test("create pending -> verify -> paid updates the same payment record", async () => {
   let record = null;
   let insertCount = 0;
   const payments = {
@@ -115,7 +115,49 @@ test("pending and failed payment lifecycle updates one payment record", async ()
   };
   await upsertPaymentLifecycle(db, { ...base, status: "pending" });
   await upsertPaymentLifecycle(db, { ...base, status: "failed", gatewayResponse: { status: "failed" } });
-  await upsertPaymentLifecycle(db, { ...base, status: "paid" });
+  await markPaymentRecordStatus(db, { ...base, status: "paid", gatewayResponse: { status: "paid" } });
   assert.equal(insertCount, 1);
   assert.equal(record.status, "paid");
+});
+
+test("same payment record is confirmed through the webhook lifecycle", async () => {
+  let record = null;
+  const payments = {
+    findOne: async () => record,
+    insertOne: async (payment) => { record = { _id: "payment-1", ...payment }; return { insertedId: "payment-1" }; },
+    updateOne: async (_filter, update) => { record = { ...record, ...update.$set }; return { matchedCount: 1 }; },
+  };
+  const db = { collection: () => payments };
+  await upsertPaymentLifecycle(db, {
+    orderId: "order-2", transactionId: "session-2", status: "pending",
+    amountBdt: 240, amountUsd: 2, currency: "usd", method: "stripe",
+  });
+  await markPaymentRecordStatus(db, {
+    orderId: "order-2", transactionId: "session-2", status: "paid",
+    amountBdt: 240, amountUsd: 2, currency: "usd", method: "stripe",
+  });
+  assert.equal(record.status, "paid");
+  assert.equal(record.transactionId, "session-2");
+});
+
+test("retry after an expired session replaces the transaction ID without duplicating", async () => {
+  let record = null;
+  let insertCount = 0;
+  const payments = {
+    findOne: async () => record,
+    insertOne: async (payment) => { insertCount += 1; record = { _id: "payment-1", ...payment }; return { insertedId: "payment-1" }; },
+    updateOne: async (_filter, update) => { record = { ...record, ...update.$set }; return { matchedCount: 1 }; },
+  };
+  const db = { collection: () => payments };
+  await upsertPaymentLifecycle(db, {
+    orderId: "order-3", transactionId: "expired-session", status: "pending",
+    amountBdt: 360, amountUsd: 3, currency: "usd", method: "stripe",
+  });
+  await upsertPaymentLifecycle(db, {
+    orderId: "order-3", transactionId: "retry-session", status: "pending",
+    amountBdt: 360, amountUsd: 3, currency: "usd", method: "stripe",
+  });
+  assert.equal(insertCount, 1);
+  assert.equal(record.status, "pending");
+  assert.equal(record.transactionId, "retry-session");
 });
