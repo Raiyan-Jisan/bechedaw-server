@@ -7,7 +7,8 @@ import {
 import {
   containsPrivateMaterial,
   findMatchingListings,
-  generateAssistantReply,
+  generateGroundedReply,
+  loadInventory,
 } from "./service.js";
 
 export async function chat(req, res) {
@@ -36,7 +37,15 @@ export async function chat(req, res) {
     ? req.body.history.slice(-MAX_HISTORY_ITEMS)
     : [];
   const db = await getDb();
+  const grounded = await generateGroundedReply(message, history, await loadInventory(db));
+  if (grounded) return res.json(grounded);
+
   const listings = await findMatchingListings(db, message, history);
-  const reply = await generateAssistantReply(message, history, listings);
-  return res.json({ ...reply, listings });
+  return res.json({
+    message: listings.length
+      ? "I'm having trouble replying right now, but these listings match your words."
+      : "I'm having trouble replying right now. Please try again shortly or browse the listings.",
+    listings,
+    degraded: true,
+  });
 }
