@@ -52,6 +52,17 @@ export async function updateMe(req, res) {
   if (body.phone !== undefined) {
     updates.phone = cleanString(body.phone, 30);
   }
+  if (body.address !== undefined) {
+    updates.address = cleanString(body.address, 300);
+  }
+  if (req.user.role === "seller") {
+    if (body.businessName !== undefined) {
+      updates.businessName = cleanString(body.businessName, 100);
+    }
+    if (body.businessDescription !== undefined) {
+      updates.businessDescription = cleanString(body.businessDescription, 1000);
+    }
+  }
   if (body.image !== undefined || body.profileImage !== undefined) {
     const image = cleanString(body.image ?? body.profileImage, 500);
     if (image && (!isValidHttpUrl(image) || !image.startsWith("https://"))) {
