@@ -67,6 +67,16 @@ export async function getPopularCategories(_req, res) {
   const db = await getDb();
   const rows = await db.collection("listings").aggregate([
     { $match: { status: { $in: ["approved", "active"] }, isRemoved: { $ne: true }, isDeleted: { $ne: true } } },
+    {
+      $lookup: {
+        from: "users",
+        let: { sellerObjectId: { $convert: { input: "$sellerId", to: "objectId", onError: null, onNull: null } } },
+        pipeline: [{ $match: { $expr: { $eq: ["$_id", "$$sellerObjectId"] } } }, { $project: { role: 1, sellerStatus: 1, isBanned: 1 } }],
+        as: "seller",
+      },
+    },
+    { $unwind: "$seller" },
+    { $match: { "seller.role": "seller", "seller.sellerStatus": "approved", "seller.isBanned": { $ne: true } } },
     { $group: { _id: "$categorySlug", listingCount: { $sum: 1 } } },
     { $sort: { listingCount: -1, _id: 1 } },
     { $limit: 8 },

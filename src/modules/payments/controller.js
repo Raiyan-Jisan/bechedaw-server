@@ -212,6 +212,18 @@ export async function createCheckoutSession(req, res) {
           sessionId: priorSession.id,
         });
       }
+      const seller = await db.collection("users").findOne(
+        isValidObjectId(listing.sellerId)
+          ? { _id: new ObjectId(listing.sellerId) }
+          : { id: listing.sellerId },
+        { projection: { role: 1, sellerStatus: 1, isBanned: 1 } },
+      );
+      if (!seller ||
+        seller.role !== "seller" ||
+        seller.sellerStatus !== "approved" ||
+        seller.isBanned === true) {
+        return res.status(409).json({ message: "This listing seller is not currently eligible to sell" });
+      }
       if (priorSession.status === "open") {
         await stripe.checkout.sessions.expire(order.stripeSessionId);
       }
@@ -454,7 +466,13 @@ export async function handleStripeWebhook(req, res) {
       await payments.insertOne(payment, { session });
     });
   } catch (error) {
-    if (error instanceof ListingUnavailableError) return res.status(409).json({ message: "Listing unavailable" });
+    if (error instanceof ListingUnavailableError) {
+      const refunded = await finalizeUnavailableListingRefund(db, stripe, order, stripeSession, amountUsd);
+      if (refunded.alreadyPaid) {
+        return res.status(200).json({ received: true, alreadyProcessed: true });
+      }
+      return res.status(200).json({ received: true, refunded: true });
+    }
     if (error?.code === 11000) return res.status(200).json({ received: true, alreadyProcessed: true });
     throw error;
   } finally {
