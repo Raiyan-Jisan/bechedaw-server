@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   containsPrivateMaterial,
   extractSearchTerms,
+  parseListingFilters,
+  redactSensitiveText,
   sanitizeHistory,
 } from "./service.js";
 import {
@@ -18,6 +20,30 @@ test("assistant search ignores request filler and returns unique query terms", (
     "camera",
     "dhaka",
   ]);
+});
+
+test("assistant parses price, condition and location filters without numeric search terms", () => {
+  assert.deepEqual(parseListingFilters("used iPhone under 30,000 BDT in Dhaka"), {
+    maxPrice: 30000,
+    condition: "used",
+    location: "dhaka",
+  });
+  assert.deepEqual(
+    extractSearchTerms("used iPhone under 30,000 BDT in Dhaka"),
+    ["used", "iphone", "dhaka"],
+  );
+  assert.deepEqual(parseListingFilters("new laptop between 40,000 and 60,000"), {
+    minPrice: 40000,
+    maxPrice: 60000,
+    condition: "new",
+  });
+});
+
+test("assistant redacts contact and secret values while preserving the question", () => {
+  const redacted = redactSensitiveText("Email buyer@example.test or call 01712345678 about an iPhone");
+  assert.match(redacted, /\[email\]/);
+  assert.match(redacted, /\[phone\]/);
+  assert.match(redacted, /iPhone/);
 });
 
 test("assistant history is bounded to recent, short user and model messages", () => {

@@ -24,8 +24,55 @@ export function containsPrivateMaterial(text) {
 export function extractSearchTerms(message) {
   return [...new Set(
     (message.toLowerCase().match(/[a-z0-9]{3,}/g) || [])
-      .filter((term) => !stopWords.has(term)),
+      .filter((term) => !stopWords.has(term) && !/^\d+$/.test(term)),
   )].slice(0, 5);
+}
+
+export function redactSensitiveText(text) {
+  if (typeof text !== "string") return "";
+  return text
+    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "[email]")
+    .replace(/(?:\+?88)?0?1[3-9]\d(?:[\s-]?\d){8}\b/g, "[phone]")
+    .replace(/\b(?:\d[ -]*?){13,19}\b/g, "[card]")
+    .replace(/\b(?:password|passwd|secret|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|private key)\b\s*(?:is|are|:|=)\s*\S+/gi, "[secret]")
+    .replace(/\b(?:bearer\s+[a-z0-9._~-]{12,}|(?:sk|pk|ghp|github_pat)_[a-z0-9_-]{16,}|AIza[0-9a-z_-]{30,})\b/gi, "[secret]");
+}
+
+export function parseListingFilters(message) {
+  const text = typeof message === "string" ? message.toLowerCase() : "";
+  const filters = {};
+  const numbers = [...text.matchAll(/(?:৳?\s*)?(\d{1,3}(?:,\d{3}){0,3}|\d{5,7})/g)]
+    .map((match) => Number(match[1].replace(/,/g, "")))
+    .filter((value) => Number.isSafeInteger(value));
+  const compact = text.replace(/,/g, "");
+  const under = compact.match(/(?:under|below|max(?:imum)?|less than)\s+(?:৳\s*)?(\d+)/);
+  const over = compact.match(/(?:over|above|min(?:imum)?|at least|from)\s+(?:৳\s*)?(\d+)/);
+  const between = compact.match(/between\s+(?:৳\s*)?(\d+)\s+(?:and|to)\s+(?:৳\s*)?(\d+)/);
+  if (between) {
+    filters.minPrice = Number(between[1]);
+    filters.maxPrice = Number(between[2]);
+  } else {
+    if (under) filters.maxPrice = Number(under[1]);
+    if (over) filters.minPrice = Number(over[1]);
+  }
+
+  if (!filters.minPrice && !filters.maxPrice && numbers.length === 1) {
+    const around = text.match(/around|about|for\s+(?:৳\s*)?\d+/);
+    if (around) filters.maxPrice = numbers[0];
+  }
+  if (/\b(refurbished)\b/i.test(text)) filters.condition = "refurbished";
+  else if (/\blike[- ]new\b/i.test(text)) filters.condition = "like-new";
+  else if (/\bused\b/i.test(text)) filters.condition = "used";
+  else if (/\bbrand new\b|\bnew\b/i.test(text)) filters.condition = "new";
+
+  const locationMatch = text.match(/\b(?:in|at|near)\s+([a-z][a-z -]{1,30}?)(?=\s+(?:under|below|over|above|with|for|and|$))/);
+  if (locationMatch) filters.location = locationMatch[1].trim();
+  else {
+    const locations = ["dhaka", "chattogram", "chittagong", "sylhet", "khulna", "rajshahi", "rangpur", "barisal", "mymensingh", "gazipur"];
+    const location = locations.find((item) => new RegExp(`\\b${item}\\b`, "i").test(text));
+    if (location) filters.location = location;
+  }
+  return filters;
 }
 
 export function sanitizeHistory(history) {
@@ -63,22 +110,28 @@ function summarizeForModel(text, listings) {
 
 export async function findMatchingListings(db, message) {
   const terms = extractSearchTerms(message);
-  if (terms.length === 0) return [];
-  const matches = terms.flatMap((term) => {
-    const expression = { $regex: escapeRegex(term), $options: "i" };
-    return [
-      { title: expression },
-      { description: expression },
-      { categorySlug: expression },
-      { location: expression },
-    ];
-  });
-  const rows = await db.collection("listings").find({
+  const parsed = parseListingFilters(message);
+  const and = [
+    {
     status: { $in: ["approved", "active"] },
     isRemoved: { $ne: true },
     isDeleted: { $ne: true },
-    $or: matches,
-  }, {
+    },
+  ];
+  if (terms.length > 0) {
+    and.push({
+      $or: terms.flatMap((term) => {
+        const expression = { $regex: escapeRegex(term), $options: "i" };
+        return [{ title: expression }, { description: expression }, { categorySlug: expression }];
+      }),
+    });
+  }
+  if (parsed.minPrice) and.push({ price: { $gte: parsed.minPrice } });
+  if (parsed.maxPrice) and.push({ price: { $lte: parsed.maxPrice } });
+  if (parsed.condition) and.push({ condition: parsed.condition });
+  if (parsed.location) and.push({ location: { $regex: escapeRegex(parsed.location), $options: "i" } });
+  if (and.length === 1 && terms.length === 0) return [];
+  const rows = await db.collection("listings").find({ $and: and }, {
     projection: { title: 1, price: 1, categorySlug: 1, condition: 1, location: 1, images: 1, image: 1 },
   }).sort({ isFeatured: -1, views: -1, createdAt: -1 }).limit(5).toArray();
 
@@ -98,14 +151,7 @@ export async function generateAssistantReply(message, history, listings) {
     ? "I'm having trouble replying right now, but I found these matching listings for you. Their details below come directly from Bechedaw."
     : "I'm having trouble replying right now. Try a more specific item or browse Bechedaw listings.";
   if (!ai) return { message: fallbackMessage, degraded: true };
-  if (containsPrivateMaterial(message)) {
-    return {
-      message: "For your safety, please don’t share passwords, payment details, contact information, or code here. I can still help you find marketplace items or explain how Bechedaw works.",
-      degraded: false,
-    };
-  }
-
-  const safeMessage = summarizeForModel(message, listings);
+  const safeMessage = redactSensitiveText(message);
   const verifiedInventory = JSON.stringify(listings.map(({ title, priceBdt, category, condition, location }) => ({
     title: safePublicText(title),
     priceBdt,
@@ -135,6 +181,7 @@ export async function generateAssistantReply(message, history, listings) {
           "Do not repeat listing titles, prices, conditions, locations, or availability in your reply; verified listing cards are shown separately.",
           "If matching records exist, briefly acknowledge the search and direct the user to the verified cards below.",
           "If there are no matching records, say that you could not find a matching listing and suggest trying another search.",
+          "Give accurate platform facts: buyers can browse approved listings, place an order, pay through Stripe, track shipping and delivery, and review delivered paid orders; sellers with approved status can create listings that enter pending review, manage sales and purchases, ship paid confirmed orders, and receive reviews; conditions are new, like-new, used or refurbished; categories and listings are moderated by admins; reviews require a delivered paid order and are limited to one per order.",
           "Keep replies brief, warm, and useful. Do not claim to have performed account actions or contacted support.",
         ].join(" "),
       },
