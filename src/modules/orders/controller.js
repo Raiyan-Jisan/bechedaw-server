@@ -58,6 +58,32 @@ function isSellerOrder(order, user) {
     order.sellerId === user._id;
 }
 
+export function getOrderRelationField(order, user) {
+  if (order.buyerId === user._id) return "buyerId";
+  if (order.sellerId === user._id) return "sellerId";
+  return null;
+}
+
+export function canCancelCheckoutSession(session) {
+  if (!session) return true;
+  if (session.status === "complete" && session.payment_status === "paid") return false;
+  return session.status === "open" || session.status === "expired";
+}
+
+export async function isSellerEligible(db, sellerId) {
+  if (!sellerId) return false;
+  const seller = await db.collection("users").findOne(
+    isValidObjectId(sellerId)
+      ? { _id: new ObjectId(sellerId) }
+      : { id: sellerId },
+    { projection: { role: 1, sellerStatus: 1, isBanned: 1 } },
+  );
+  return Boolean(seller &&
+    seller.role === "seller" &&
+    seller.sellerStatus === "approved" &&
+    seller.isBanned !== true);
+}
+
 function orderPageResponse(res, result, page, pageSize) {
   return res.json({
     orders: result.rows,
@@ -84,6 +110,9 @@ export async function createOrder(req, res) {
     isDeleted: { $ne: true },
   });
   if (!listing) return res.status(409).json({ message: "This listing is no longer available" });
+  if (!await isSellerEligible(db, listing.sellerId)) {
+    return res.status(409).json({ message: "This listing seller is not currently eligible to sell" });
+  }
   if (listing.sellerId === req.user._id || listing.sellerEmail === req.user.email) {
     return res.status(403).json({ message: "You cannot buy your own listing" });
   }
@@ -206,7 +235,10 @@ export async function listAdminOrders(req, res) {
     }
     if (req.query.dateTo) {
       const date = new Date(cleanString(req.query.dateTo, 20));
-      if (!Number.isNaN(date.getTime())) filter.createdAt.$lte = date;
+      if (!Number.isNaN(date.getTime())) {
+        date.setUTCHours(23, 59, 59, 999);
+        filter.createdAt.$lte = date;
+      }
     }
   }
   const db = await getDb();
@@ -252,12 +284,16 @@ async function updateOrderStatus(req, res, nextStatus, expectedStatus, roleCheck
   const updateFields = { status: nextStatus, updatedAt: now };
   if (nextStatus === "shipped") updateFields.shippedAt = now;
   if (nextStatus === "delivered") updateFields.deliveredAt = now;
+  const relationField = getOrderRelationField(order, req.user);
+  if (!relationField) {
+    return res.status(403).json({ message: "You are not allowed to update this order" });
+  }
   const result = await getCollection(db).updateOne(
     {
       _id: order._id,
       status: expectedStatus,
       paymentStatus: "paid",
-      [req.user.role === "seller" ? "sellerId" : "buyerId"]: req.user._id,
+      [relationField]: req.user._id,
     },
     { $set: updateFields },
   );
@@ -281,10 +317,12 @@ export async function cancelPendingOrder(req, res) {
   if (order.stripeSessionId) {
     const stripe = getStripe();
     if (stripe) {
-      try {
+      const session = await stripe.checkout.sessions.retrieve(order.stripeSessionId);
+      if (!canCancelCheckoutSession(session)) {
+        return res.status(409).json({ message: "This paid checkout session cannot be cancelled" });
+      }
+      if (session.status === "open") {
         await stripe.checkout.sessions.expire(order.stripeSessionId);
-      } catch {
-        // Expiring a missing or already-complete session should not block cancellation.
       }
     }
   }
