@@ -57,6 +57,14 @@ function monthlyPipeline(match, dateField, amountField = "") {
   ];
 }
 
+export function normalizeSellerStatusTotals(row = {}) {
+  return {
+    sellers: row.sellers || 0,
+    pendingSellers: row.pendingSellers || 0,
+    approvedSellers: row.approvedSellers || 0,
+  };
+}
+
 export async function getAdminDashboardStats(db) {
   const users = db.collection(collectionNames.users);
   const listings = db.collection(collectionNames.listings);
@@ -83,6 +91,8 @@ export async function getAdminDashboardStats(db) {
         total: { $sum: 1 },
         buyers: { $sum: { $cond: [{ $eq: ["$role", "user"] }, 1, 0] } },
         sellers: { $sum: { $cond: [{ $eq: ["$role", "seller"] }, 1, 0] } },
+        pendingSellers: { $sum: { $cond: [{ $and: [{ $eq: ["$role", "seller"] }, { $eq: ["$sellerStatus", "pending"] }] }, 1, 0] } },
+        approvedSellers: { $sum: { $cond: [{ $and: [{ $eq: ["$role", "seller"] }, { $eq: ["$sellerStatus", "approved"] }] }, 1, 0] } },
         banned: { $sum: { $cond: [{ $eq: ["$isBanned", true] }, 1, 0] } },
       },
     }]),
@@ -124,12 +134,13 @@ export async function getAdminDashboardStats(db) {
   ]);
   const applicationCounts = Object.fromEntries(applicationStatuses.map((row) => [row._id, row.count]));
   const applicationTrend = new Map(applicationTrends.map((row) => [row._id, row]));
+  const sellerStatusTotals = normalizeSellerStatusTotals(userTotals);
 
   return {
     totals: {
       users: userTotals.total || 0,
       buyers: userTotals.buyers || 0,
-      sellers: userTotals.sellers || 0,
+      ...sellerStatusTotals,
       bannedUsers: userTotals.banned || 0,
       listings: listingTotals.total || 0,
       orders: orderTotals.total || 0,

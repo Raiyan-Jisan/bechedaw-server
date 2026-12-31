@@ -60,3 +60,50 @@ export function serializePayment(payment) {
     createdAt: payment.createdAt || null,
   };
 }
+
+export async function upsertPaymentLifecycle(db, payment) {
+  if (!payment?.orderId || !payment?.transactionId) {
+    throw new Error("Payment order and transaction IDs are required");
+  }
+  const payments = getCollection(db);
+  const existing = await payments.findOne({
+    $or: [
+      { orderId: payment.orderId },
+      { transactionId: payment.transactionId },
+    ],
+  });
+  if (existing) {
+    if (existing.status === "paid" || existing.status === "refunded") {
+      return existing;
+    }
+    if (existing.status === payment.status) {
+      await payments.updateOne(
+        { _id: existing._id },
+        { $set: { gatewayResponse: payment.gatewayResponse || existing.gatewayResponse || null, updatedAt: new Date() } },
+      );
+      return { ...existing, gatewayResponse: payment.gatewayResponse || existing.gatewayResponse || null };
+    }
+    await payments.updateOne(
+      { _id: existing._id },
+      { $set: {
+        status: payment.status,
+        method: payment.method || existing.method || "stripe",
+        gatewayResponse: payment.gatewayResponse || existing.gatewayResponse || null,
+        updatedAt: new Date(),
+      } },
+    );
+    return { ...existing, ...payment, status: payment.status };
+  }
+  try {
+    await payments.insertOne(payment);
+  } catch (error) {
+    if (error?.code !== 11000) throw error;
+    const duplicate = await payments.findOne({
+      $or: [{ orderId: payment.orderId }, { transactionId: payment.transactionId }],
+    });
+    if (duplicate) return duplicate.status === "paid" || duplicate.status === "refunded"
+      ? duplicate
+      : upsertPaymentLifecycle(db, payment);
+  }
+  return payment;
+}

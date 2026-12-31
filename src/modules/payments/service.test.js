@@ -3,7 +3,7 @@ import test from "node:test";
 import { ObjectId } from "mongodb";
 import { parseShippingAddress } from "../orders/controller.js";
 import { sessionMatchesOrder } from "./controller.js";
-import { buildCheckoutSessionOptions, getUsdAmount } from "./service.js";
+import { buildCheckoutSessionOptions, getUsdAmount, upsertPaymentLifecycle } from "./service.js";
 
 test("BDT conversion rounds up and enforces a one-dollar minimum", () => {
   assert.equal(getUsdAmount(1, 120), 1);
@@ -86,4 +86,36 @@ test("shipping address validation trims fields and rejects incomplete addresses"
     postalCode: "1209",
   });
   assert.equal(parseShippingAddress({ city: "Dhaka" }).error, "Recipient name must be at least 2 characters");
+});
+
+test("pending and failed payment lifecycle updates one payment record", async () => {
+  let record = null;
+  let insertCount = 0;
+  const payments = {
+    findOne: async () => record,
+    insertOne: async (payment) => {
+      insertCount += 1;
+      record = { _id: "payment-1", ...payment };
+      return { insertedId: "payment-1" };
+    },
+    updateOne: async (_filter, update) => {
+      record = { ...record, ...update.$set };
+      return { matchedCount: 1 };
+    },
+  };
+  const db = { collection: () => payments };
+  const base = {
+    orderId: "order-1",
+    transactionId: "session-1",
+    amountBdt: 120,
+    amountUsd: 1,
+    currency: "usd",
+    method: "stripe",
+    gatewayResponse: { status: "open" },
+  };
+  await upsertPaymentLifecycle(db, { ...base, status: "pending" });
+  await upsertPaymentLifecycle(db, { ...base, status: "failed", gatewayResponse: { status: "failed" } });
+  await upsertPaymentLifecycle(db, { ...base, status: "paid" });
+  assert.equal(insertCount, 1);
+  assert.equal(record.status, "paid");
 });

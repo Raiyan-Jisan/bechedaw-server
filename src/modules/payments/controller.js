@@ -17,6 +17,7 @@ import {
   getCollection,
   getUsdAmount,
   serializePayment,
+  upsertPaymentLifecycle,
 } from "./service.js";
 
 class ListingUnavailableError extends Error {}
@@ -243,6 +244,7 @@ export async function createCheckoutSession(req, res) {
   if (order.stripeSessionId) {
     const existingSession = await stripe.checkout.sessions.retrieve(order.stripeSessionId);
     if (existingSession.status === "open" && existingSession.url) {
+      await upsertPaymentLifecycle(db, paymentRecord(order, existingSession, getUsdAmount(order.priceBdt, env.bdtPerUsd), "pending"));
       return res.json({ url: existingSession.url, sessionId: existingSession.id });
     }
     if (existingSession.status === "complete" && existingSession.payment_status === "paid") {
@@ -308,6 +310,10 @@ export async function createCheckoutSession(req, res) {
       await stripe.checkout.sessions.expire(stripeSession.id);
       return res.status(409).json({ message: "Order changed before checkout could be started" });
     }
+    await upsertPaymentLifecycle(
+      db,
+      paymentRecord(lockedOrder, stripeSession, getUsdAmount(lockedOrder.priceBdt, env.bdtPerUsd), "pending"),
+    );
     return res.json({ url: stripeSession.url, sessionId: stripeSession.id });
   } catch (error) {
     await db.collection("orders").updateOne(
@@ -395,6 +401,27 @@ export async function handleStripeWebhook(req, res) {
     event = stripe.webhooks.constructEvent(req.body, signature, env.stripeWebhookSecret);
   } catch (error) {
     return res.status(400).json({ message: `Invalid Stripe webhook: ${error.message}` });
+  }
+  if (["checkout.session.expired", "checkout.session.async_payment_failed", "payment_intent.payment_failed"].includes(event.type)) {
+    const stripeSession = event.data.object;
+    const orderId = stripeSession.metadata?.orderId;
+    if (isValidObjectId(orderId)) {
+      const db = await getDb();
+      const failedOrder = await findOrder(db, orderId);
+      if (failedOrder) {
+        const amountUsd = getUsdAmount(failedOrder.priceBdt, env.bdtPerUsd);
+        await upsertPaymentLifecycle(
+          db,
+          paymentRecord(failedOrder, {
+            ...stripeSession,
+            id: stripeSession.id || stripeSession.metadata?.transactionId || `failed-${orderId}`,
+            status: "failed",
+            payment_status: "failed",
+          }, amountUsd, "failed"),
+        );
+      }
+    }
+    return res.status(200).json({ received: true });
   }
   if (event.type !== "checkout.session.completed") return res.status(200).json({ received: true });
 
@@ -491,6 +518,19 @@ export async function verifyCheckoutSession(req, res) {
   if (!stripe) return res.status(503).json({ message: "Stripe payments are not configured" });
   const stripeSession = await stripe.checkout.sessions.retrieve(sessionId);
   if (stripeSession.status !== "complete" || stripeSession.payment_status !== "paid") {
+    const metadata = stripeSession.metadata || {};
+    const failedOrderId = metadata.orderId;
+    if (isValidObjectId(failedOrderId)) {
+      const db = await getDb();
+      const failedOrder = await findOrder(db, failedOrderId);
+      if (failedOrder && failedOrder.buyerId === req.user._id) {
+        const amountUsd = getUsdAmount(failedOrder.priceBdt, env.bdtPerUsd);
+        await upsertPaymentLifecycle(
+          db,
+          paymentRecord(failedOrder, stripeSession, amountUsd, "failed"),
+        );
+      }
+    }
     return res.status(409).json({ message: "Stripe has not confirmed a completed payment" });
   }
 
