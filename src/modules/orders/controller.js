@@ -1,5 +1,6 @@
 import { ObjectId } from "mongodb";
 import { getDb } from "../../config/db.js";
+import { getStripe } from "../../config/stripe.js";
 import { cleanString, isValidObjectId } from "../../utils/validators.js";
 import {
   findOrder,
@@ -185,6 +186,8 @@ export async function listAdminOrders(req, res) {
   }
   const search = cleanString(req.query.search, 100);
   if (search) {
+    if (isValidObjectId(search)) filter._id = new ObjectId(search);
+    else {
     const expression = new RegExp(escapeRegex(search), "i");
     filter.$or = [
       { listingTitle: expression },
@@ -193,6 +196,18 @@ export async function listAdminOrders(req, res) {
       { sellerName: expression },
       { sellerEmail: expression },
     ];
+    }
+  }
+  if (req.query.dateFrom || req.query.dateTo) {
+    filter.createdAt = {};
+    if (req.query.dateFrom) {
+      const date = new Date(cleanString(req.query.dateFrom, 20));
+      if (!Number.isNaN(date.getTime())) filter.createdAt.$gte = date;
+    }
+    if (req.query.dateTo) {
+      const date = new Date(cleanString(req.query.dateTo, 20));
+      if (!Number.isNaN(date.getTime())) filter.createdAt.$lte = date;
+    }
   }
   const db = await getDb();
   const result = await listOrders(db, filter, pagination.page, pagination.pageSize);
@@ -255,6 +270,35 @@ async function updateOrderStatus(req, res, nextStatus, expectedStatus, roleCheck
   return res.json({ message: `Order ${nextStatus}`, order: serializeOrder(updatedOrder) });
 }
 
+export async function cancelPendingOrder(req, res) {
+  if (!isValidObjectId(req.params.id)) return res.status(404).json({ message: "Order not found" });
+  const db = await getDb();
+  const order = await findOrder(db, req.params.id);
+  if (!order || !isBuyerOrder(order, req.user)) return res.status(404).json({ message: "Order not found" });
+  if (order.status !== "pending" || order.paymentStatus !== "pending") {
+    return res.status(409).json({ message: "Only unpaid pending orders can be cancelled" });
+  }
+  if (order.stripeSessionId) {
+    const stripe = getStripe();
+    if (stripe) {
+      try {
+        await stripe.checkout.sessions.expire(order.stripeSessionId);
+      } catch {
+        // Expiring a missing or already-complete session should not block cancellation.
+      }
+    }
+  }
+  const now = new Date();
+  const result = await getCollection(db).updateOne(
+    { _id: order._id, buyerId: req.user._id, status: "pending", paymentStatus: "pending" },
+    { $set: { status: "cancelled", updatedAt: now }, $unset: { stripeSessionId: "" } },
+  );
+  if (result.matchedCount !== 1) return res.status(409).json({ message: "Order changed before it could be cancelled" });
+  const updated = { ...order, status: "cancelled", updatedAt: now };
+  await notifyOrderStatusChange(db, updated, "cancelled", now);
+  return res.json({ message: "Order cancelled", order: serializeOrder(updated) });
+}
+
 export async function markOrderShipped(req, res) {
   return updateOrderStatus(
     req,
@@ -271,6 +315,6 @@ export async function markOrderDelivered(req, res) {
     res,
     "delivered",
     "shipped",
-    (order, user) => isBuyerOrder(order, user),
+    (order, user) => isBuyerOrder(order, user) || isSellerOrder(order, user),
   );
 }

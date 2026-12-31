@@ -9,6 +9,7 @@ import {
   listSellerOrders,
   markOrderDelivered,
   markOrderShipped,
+  cancelPendingOrder,
 } from "./controller.js";
 
 const router = Router();
@@ -22,6 +23,7 @@ router.get("/mine", ...buyerAuth, listBuyerOrders);
 router.get("/seller", ...sellerAuth, listSellerOrders);
 router.get("/admin", ...adminAuth, listAdminOrders);
 router.patch("/:id/shipped", ...sellerAuth, markOrderShipped);
+router.patch("/:id/cancel", ...buyerAuth, cancelPendingOrder);
 router.patch("/:id/delivered", ...buyerAuth, markOrderDelivered);
 router.get("/:id", ...signedIn, getOrderDetails);
 

@@ -24,6 +24,7 @@ export function serializeOrder(order, reviewed = false) {
     shippedAt: order.shippedAt || null,
     deliveredAt: order.deliveredAt || null,
     refundedAt: order.refundedAt || null,
+    cancelledAt: order.status === "cancelled" ? order.updatedAt || null : null,
     reviewed,
   };
 }
