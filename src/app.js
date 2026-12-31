@@ -15,8 +15,10 @@ import notificationsRouter from "./modules/notifications/route.js";
 import wishlistRouter from "./modules/wishlist/route.js";
 import dashboardRouter from "./modules/dashboard/route.js";
 import assistantRouter from "./modules/assistant/route.js";
+import { handleStripeWebhook } from "./modules/payments/controller.js";
 
 const app = express();
+app.set("trust proxy", 1);
 
 const corsOptions = {
   origin(origin, callback) {
@@ -30,7 +32,8 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.use(express.json({ limit: "1mb" }));
+app.post("/api/payments/webhook", express.raw({ type: "application/json", limit: "1mb" }), handleStripeWebhook);
+app.use(express.json({ limit: "4mb" }));
 
 app.use(healthRouter);
 app.use("/api/users", usersRouter);

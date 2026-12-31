@@ -25,7 +25,7 @@ function parseDocument(req, res, next) {
   upload.single("document")(req, res, (error) => {
     if (!error) return next();
     const message = error.code === "LIMIT_FILE_SIZE"
-      ? "Identity document must be 5 MB or smaller"
+      ? "Identity document must be 4 MB or smaller"
       : error.message || "Invalid document upload";
     return res.status(400).json({ message });
   });

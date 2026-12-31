@@ -19,7 +19,7 @@ function parseImage(req, res, next) {
   upload.single("image")(req, res, (error) => {
     if (!error) return next();
     const message = error.code === "LIMIT_FILE_SIZE"
-      ? "Image must be 5 MB or smaller"
+      ? "Image must be 4 MB or smaller"
       : error.message || "Invalid image upload";
     return res.status(400).json({ message });
   });
