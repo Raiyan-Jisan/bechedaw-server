@@ -15,3 +15,19 @@ test("only listings that exist are returned as cards", async () => {
 test("an unreadable model answer falls back", async () => {
   assert.equal(await generateGroundedReply("hi", [], inventory, clientReturning("not json")), null);
 });
+
+test("a busy model is retried with another one", async () => {
+  const used = [];
+  const client = {
+    models: {
+      generateContent: async ({ model }) => {
+        used.push(model);
+        if (used.length === 1) throw new Error("503 UNAVAILABLE");
+        return { text: JSON.stringify({ reply: "Found it.", listingIds: ["a"] }) };
+      },
+    },
+  };
+  const result = await generateGroundedReply("any motorcycle?", [], inventory, client);
+  assert.equal(result.degraded, false);
+  assert.notEqual(used[0], used[1]);
+});

@@ -307,6 +307,25 @@ const groundedInstruction = [
   "Do not claim to have performed account actions or contacted support.",
 ].join(" ");
 
+const BACKUP_MODEL = "gemini-3.1-flash-lite";
+const RETRY_DELAY_MS = 700;
+
+// Google answers 429, 500 or 503 when a model is briefly overloaded, so try again and then another model.
+async function generateWithRetry(client, request) {
+  const models = [env.geminiModel, BACKUP_MODEL, env.geminiModel];
+  let lastError;
+  for (const [attempt, model] of models.entries()) {
+    try {
+      return await client.models.generateContent({ ...request, model });
+    } catch (error) {
+      lastError = error;
+      console.warn(`Gemini attempt ${attempt + 1} with ${model} failed:`, error.message);
+      if (attempt < models.length - 1) await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
+  }
+  throw lastError;
+}
+
 // Returns null when Gemini cannot answer, so the caller can fall back to keyword search.
 export async function generateGroundedReply(message, history, inventory, client = ai) {
   if (!client) return null;
@@ -320,8 +339,7 @@ export async function generateGroundedReply(message, history, inventory, client 
     description: safePublicText(listing.description),
   }));
   try {
-    const response = await client.models.generateContent({
-      model: env.geminiModel,
+    const response = await generateWithRetry(client, {
       contents: [
         ...sanitizeHistory(history),
         { role: "user", parts: [{ text: redactSensitiveText(message) }] },
