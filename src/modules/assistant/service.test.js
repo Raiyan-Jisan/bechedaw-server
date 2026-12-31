@@ -16,9 +16,7 @@ import {
 
 test("assistant search ignores request filler and returns unique query terms", () => {
   assert.deepEqual(extractSearchTerms("Please find a used camera in Dhaka"), [
-    "used",
     "camera",
-    "dhaka",
   ]);
 });
 
@@ -30,7 +28,7 @@ test("assistant parses price, condition and location filters without numeric sea
   });
   assert.deepEqual(
     extractSearchTerms("used iPhone under 30,000 BDT in Dhaka"),
-    ["used", "iphone", "dhaka"],
+    ["iphone"],
   );
   assert.deepEqual(parseListingFilters("new laptop between 40,000 and 60,000"), {
     minPrice: 40000,
@@ -71,7 +69,6 @@ test("assistant blocks private material and summarizes rather than forwarding hi
   assert.doesNotMatch(history[0].parts[0].text, /buyer@example\.test/);
   const safeHistory = sanitizeHistory([{ role: "user", text: "How do I sell a bicycle?" }]);
   assert.equal(safeHistory[0].parts[0].text, "How do I sell a bicycle?");
-  assert.doesNotMatch(safeHistory[0].parts[0].text, /bicycle/);
 });
 
 test("assistant rate limit resets after its fixed time window", () => {

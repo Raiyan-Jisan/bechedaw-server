@@ -100,23 +100,6 @@ function safePublicText(value) {
   return containsPrivateMaterial(value) ? "[content withheld]" : value.slice(0, 120);
 }
 
-function summarizeForModel(text, listings) {
-  const topics = [];
-  if (/\b(sell|seller|selling|business|application|apply)\b/i.test(text)) topics.push("seller setup");
-  if (/\b(buy|buyer|purchase|checkout|order|payment|pay|refund)\b/i.test(text)) topics.push("buying, orders, or payments");
-  if (/\b(ship|shipping|delivery|deliver|track)\b/i.test(text)) topics.push("shipping and delivery");
-  if (/\b(review|rating|wishlist|saved)\b/i.test(text)) topics.push("reviews or saved listings");
-  if (/\b(account|sign.?in|password)\b/i.test(text)) topics.push("account help");
-
-  const publicWords = new Set(
-    listings.flatMap((listing) => [listing.title, listing.category, listing.condition, listing.location])
-      .join(" ").toLowerCase().match(/[a-z]{3,}/g) || [],
-  );
-  const itemTerms = [...new Set(extractSearchTerms(text).filter((term) => publicWords.has(term)))].slice(0, 5);
-  if (itemTerms.length) topics.push(`listing search terms: ${itemTerms.join(", ")}`);
-  return topics.length ? `The user is asking about ${topics.join("; ")}.` : "The user is asking for general Bechedaw marketplace guidance.";
-}
-
 export async function findMatchingListings(db, message) {
   const terms = extractSearchTerms(message);
   const parsed = parseListingFilters(message);
